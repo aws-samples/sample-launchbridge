@@ -59,7 +59,11 @@ import {
 import { decideUpdate, parseApplyCommit } from './lib/updateDecision.js';
 import { parseCLIFlags } from './lib/cliFlags.js';
 import { decideExistingSkillPath } from './lib/conflictDecision.js';
-import { removePath, cleanupOrphanSkills } from './lib/orphanCleanup.js';
+import {
+    removePath,
+    planOrphanCleanup,
+    cleanupOrphanSkills,
+} from './lib/orphanCleanup.js';
 import { stripControlCharacters } from './lib/terminalText.js';
 import {
     getTargetPath as getTargetPathFromValidator,
@@ -109,6 +113,7 @@ import {
     entriesNotInstalled,
     installedLayout,
     installedSkillMatches,
+    removeInstalledBytecode,
 } from './lib/installedContent.js';
 import { readManifest, writeManifest } from './lib/versionManifest.js';
 import {
@@ -846,6 +851,10 @@ async function main() {
         }
     }
     const skillsDirs = [...new Set(targets.map((t) => t.path))];
+    const checkDirectory = (dir) =>
+        scope === 'global'
+            ? checkGlobalSkillsDirectory(dir, { sourcePath })
+            : checkSkillsDirectory(dir, targetRepository);
 
     // Two agents' skills folders that are one folder through a link would
     // each install into it, and each treat what the other installed as not
@@ -963,11 +972,12 @@ async function main() {
         confirmed = await promptForConfirmation(summary);
     }
 
-    if (!confirmed) {
+    const cancelInstallation = () => {
         spacer();
         muted('Installation cancelled.');
         process.exit(0);
-    }
+    };
+    if (!confirmed) cancelInstallation();
 
     step(2, 'Validating');
     spacer();
@@ -1046,6 +1056,39 @@ async function main() {
     // null: every selected agent's copy of each skill in skillsToInstall.
     /** @type {Set<string> | null} */
     let pendingTargets = null;
+    let refreshLocalDependencies = false;
+    const bytecodeCleanup = new Set();
+    const deferBytecodeCleanup = (dir) => {
+        bytecodeCleanup.add(dir);
+    };
+    const refreshExistingInstall = async () => {
+        for (const dir of bytecodeCleanup) {
+            try {
+                if (
+                    (await checkDirectory(path.dirname(dir))).ok &&
+                    (await fs.lstat(dir)).isDirectory()
+                ) {
+                    await removeInstalledBytecode(dir);
+                }
+            } catch (err) {
+                if (err.code !== 'ENOENT') {
+                    warn(`Could not remove bytecode in ${dir}: ${err.message}`);
+                }
+            }
+        }
+        if (refreshLocalDependencies) {
+            const venv = await runVenvSetup(
+                targetRepository,
+                sourcePath,
+                selectedSkills
+            );
+            if (!venv.ok) {
+                warn(
+                    `Could not write the Python dependency config to .lb_workspace/config/python_deps/: ${venv.error}`
+                );
+            }
+        }
+    };
     // The install method differs from the one this scope's install recorded.
     const methodChanged =
         existingManifestForPrompts?.installMethod != null &&
@@ -1151,7 +1194,10 @@ async function main() {
                             target,
                             sourceDir,
                             sourcePath,
-                            { overrides: ownFiles }
+                            {
+                                overrides: ownFiles,
+                                cleanBytecode: deferBytecodeCleanup,
+                            }
                         )
                     ) {
                         pristine = true;
@@ -1523,7 +1569,11 @@ async function main() {
                             skillTargetPath,
                             sourceDir,
                             sourcePath,
-                            { overrides: ownFiles, layout }
+                            {
+                                overrides: ownFiles,
+                                layout,
+                                cleanBytecode: deferBytecodeCleanup,
+                            }
                         ))
                     ) {
                         changedSkills.add(skillName);
@@ -1568,25 +1618,10 @@ async function main() {
                 }
             }
 
-            if (missingSkills.size === 0 && !assetsStale) {
-                // Nothing to install. The Python dependency config and its record
-                // are still rewritten from this source: the record lives outside
-                // the repository and is missing after a move, on a new machine or
-                // with a fresh home directory, and lb-setup asks for an installer
-                // run to restore it.
-                if (scope === 'local') {
-                    const venv = await runVenvSetup(
-                        targetRepository,
-                        sourcePath,
-                        selectedSkills
-                    );
-                    if (!venv.ok) {
-                        warn(
-                            `Could not write the Python dependency config to .lb_workspace/config/python_deps/: ${venv.error}`
-                        );
-                    }
-                }
-            }
+            // Restore the local dependency record even when there is nothing
+            // to install. It can be missing after a move or on a new machine.
+            refreshLocalDependencies =
+                scope === 'local' && missingSkills.size === 0 && !assetsStale;
             // A folder handed over above is dropped from the record, and the
             // folders a run that did not finish had started on are added to
             // it or kept listed, which only a run that goes on does.
@@ -1597,6 +1632,7 @@ async function main() {
                 handedOver.size === 0 &&
                 !unfinishedRun
             ) {
+                await refreshExistingInstall();
                 const emptyReport = {
                     successful: [],
                     failed: [],
@@ -1722,6 +1758,70 @@ async function main() {
               lifecycleDecision.skillsToInstall.includes(s)
           )
         : selectedSkills;
+    const needsInstall = (skillTargetPath) =>
+        pendingTargets === null || pendingTargets.has(skillTargetPath);
+
+    // Resolve all prompts before touching any skill or install record. Keep
+    // decisions per path because agents can share one skills directory.
+    const orphanOptions = (baseTargetPath) => ({
+        baseTargetPath,
+        targetRepository: installRoot,
+        selectedSkills,
+        previouslyInstalled: priorTargets
+            ? namesUnder(priorTargets, installRoot, baseTargetPath)
+            : previouslyInstalledSkills,
+        onWarn: warn,
+        checkDirectory,
+    });
+    const plannedOrphans = new Map();
+    const conflicts = new Map();
+    let overwriteAll = resolvedFlags.yes || methodChanged;
+
+    for (const baseTargetPath of skillsDirs) {
+        if (!(await checkDirectory(baseTargetPath)).ok) continue;
+        const orphanPlan = await planOrphanCleanup({
+            ...orphanOptions(baseTargetPath),
+            yes: resolvedFlags.yes,
+            prompt: promptForOrphanResolution,
+        });
+        if (orphanPlan.action === 'cancel') cancelInstallation();
+        if (orphanPlan.names.length) {
+            plannedOrphans.set(baseTargetPath, orphanPlan);
+        }
+
+        for (const skillName of skillsForInstallLoop) {
+            const skillTargetPath = path.join(baseTargetPath, skillName);
+            if (
+                !needsInstall(skillTargetPath) ||
+                !(await pathExists(skillTargetPath))
+            ) {
+                continue;
+            }
+            const previouslyInstalled = wasInstalledByLaunchBridge(
+                skillTargetPath,
+                skillName
+            );
+            const decision = decideExistingSkillPath({
+                overwriteAll:
+                    overwriteAll ||
+                    (previouslyInstalled &&
+                        (relayoutTargets.has(skillTargetPath) ||
+                            isUnrecordedUnfinished(skillTargetPath))),
+                yes: resolvedFlags.yes,
+                previouslyInstalled,
+            });
+            const resolution =
+                decision === 'prompt'
+                    ? await promptForConflictResolution(
+                          skillName,
+                          skillTargetPath
+                      )
+                    : decision;
+            if (resolution === 'cancel') cancelInstallation();
+            if (resolution === 'overwriteAll') overwriteAll = true;
+            conflicts.set(skillTargetPath, { resolution, previouslyInstalled });
+        }
+    }
 
     // A global install lists beside its record each skill folder it starts
     // to replace or create, just before it does (in the loop below), so a run
@@ -1744,6 +1844,7 @@ async function main() {
             process.exit(1);
         }
     }
+    await refreshExistingInstall();
 
     step(3, 'Installing Skills');
     spacer();
@@ -1751,15 +1852,6 @@ async function main() {
     // Step 5: Execute installation for each agent and skill combination
     /** @type {import('./lib/installer.js').InstallationResult[]} */
     const results = [];
-    let cancelAll = false;
-    // Auto-overwrite without prompting when the install method changed (symlink→copy or vice versa).
-    // The user already confirmed the new method at the selection step, so re-prompting for each
-    // skill conflict would be confusing and could leave a mix of symlinks and copies on disk.
-    let overwriteAll = resolvedFlags.yes || methodChanged ? true : false;
-    // Track which target paths have already been scanned for orphans so that
-    // agents sharing the same skillsDir (e.g. cline/codex/cursor all use
-    // .agents/skills) don't trigger the same prompt multiple times.
-    const handledOrphanPaths = new Set();
     // Track whether any skill directories were removed (orphan cleanup), so the
     // workspace/status refresh runs even on removal-only runs with no installs.
     let orphansRemoved = false;
@@ -1771,11 +1863,8 @@ async function main() {
 
     /** @type {Map<string, object>} The result each skill folder got this run */
     const outcomeByTarget = new Map();
-    const needsInstall = (skillTargetPath) =>
-        pendingTargets === null || pendingTargets.has(skillTargetPath);
 
     for (const agent of agents) {
-        if (cancelAll) break;
         const agentResultsStart = results.length;
 
         // Get the base target path for this agent and scope
@@ -1789,10 +1878,6 @@ async function main() {
         // orphan cleanup below would land outside the target repository. A
         // global install's directory is checked against the home directory
         // and the LaunchBridge source instead.
-        const checkDirectory = (dir) =>
-            scope === 'global'
-                ? checkGlobalSkillsDirectory(dir, { sourcePath })
-                : checkSkillsDirectory(dir, targetRepository);
         const dirCheck = await checkDirectory(baseTargetPath);
         if (!dirCheck.ok) {
             const errorMessage = `Refusing to use ${baseTargetPath}: ${dirCheck.reason}`;
@@ -1847,27 +1932,15 @@ async function main() {
             continue;
         }
 
-        // Check for orphaned skill directories (exist in target but not in current skill list).
-        // Skip if this path was already handled by a previous agent (shared skillsDir).
-        if (!handledOrphanPaths.has(baseTargetPath)) {
-            handledOrphanPaths.add(baseTargetPath);
+        // Recheck the approved orphan paths before deleting them.
+        const orphanPlan = plannedOrphans.get(baseTargetPath);
+        if (orphanPlan) {
+            plannedOrphans.delete(baseTargetPath);
             try {
                 const orphanResult = await cleanupOrphanSkills({
-                    baseTargetPath,
-                    targetRepository: installRoot,
-                    selectedSkills,
-                    previouslyInstalled: priorTargets
-                        ? namesUnder(priorTargets, installRoot, baseTargetPath)
-                        : previouslyInstalledSkills,
-                    yes: resolvedFlags.yes,
-                    prompt: promptForOrphanResolution,
-                    onWarn: warn,
-                    checkDirectory,
+                    ...orphanOptions(baseTargetPath),
+                    prompt: async () => orphanPlan,
                 });
-                if (orphanResult.action === 'cancel') {
-                    cancelAll = true;
-                    break;
-                }
                 for (const orphan of orphanResult.removed) {
                     orphansRemoved = true;
                     removedOrphans.push(orphan);
@@ -1875,17 +1948,15 @@ async function main() {
                 }
                 if (orphanResult.removed.length) spacer();
             } catch (error) {
-                // Non-fatal — if we can't scan, just proceed with installation
                 if (error.code !== 'ENOENT') {
-                    console.warn(
-                        `Warning: Could not scan for orphaned skills in ${baseTargetPath}: ${error.message}`
+                    warn(
+                        `Could not remove orphaned skills in ${baseTargetPath}: ${error.message}`
                     );
                 }
             }
         }
 
         for (const skillName of skillsForInstallLoop) {
-            if (cancelAll) break;
             // This agent's copy is up to date (another agent's is not).
             if (!needsInstall(path.join(baseTargetPath, skillName))) continue;
 
@@ -1928,29 +1999,9 @@ async function main() {
             }
             const exists = await pathExists(skillTargetPath);
             if (exists) {
-                let resolution;
-
-                // Only a directory the previous install recorded is replaced
-                // without asking; a same-named directory of the user's own is not.
-                const previouslyInstalled = wasInstalledByLaunchBridge(
-                    skillTargetPath,
-                    skillName
-                );
-                const decision = decideExistingSkillPath({
-                    overwriteAll:
-                        overwriteAll ||
-                        (previouslyInstalled &&
-                            (relayoutTargets.has(skillTargetPath) ||
-                                isUnrecordedUnfinished(skillTargetPath))),
-                    yes: resolvedFlags.yes,
-                    previouslyInstalled,
-                });
-                if (decision === 'skip') {
-                    foreignTargets.add(targetKey(installRoot, skillTargetPath));
-                    const reason = handedOver.has(skillTargetPath)
-                        ? `${skillTargetPath} was left in place when ${skillName} was no longer selected and differs from what LaunchBridge installs for it; left unchanged (--yes never replaces it).`
-                        : `${skillTargetPath} exists and was not installed by LaunchBridge; left unchanged (--yes never replaces it).`;
-                    warn(reason);
+                const conflict = conflicts.get(skillTargetPath);
+                if (!conflict) {
+                    const reason = `${skillTargetPath} appeared after the installation was planned; left unchanged. Run the installer again to review it.`;
                     results.push({
                         skillName,
                         agent,
@@ -1958,49 +2009,30 @@ async function main() {
                         error: reason,
                         targetPath: skillTargetPath,
                     });
-                    displayProgress(skillName, agent, 'skipped');
+                    displayProgress(skillName, agent, 'failure');
                     continue;
                 }
-                resolution =
-                    decision === 'overwrite'
-                        ? 'overwrite'
-                        : await promptForConflictResolution(
-                              skillName,
-                              skillTargetPath
-                          );
-
-                if (resolution === 'cancel') {
-                    cancelAll = true;
-                    results.push({
-                        skillName,
-                        agent,
-                        success: false,
-                        error: 'Installation cancelled by user',
-                        targetPath: skillTargetPath,
-                    });
-                    displayProgress(skillName, agent, 'skipped');
-                    break;
-                }
-
-                if (resolution === 'skip') {
-                    if (!previouslyInstalled) {
+                if (conflict.resolution === 'skip') {
+                    if (!conflict.previouslyInstalled) {
                         foreignTargets.add(
                             targetKey(installRoot, skillTargetPath)
                         );
                     }
+                    const reason = resolvedFlags.yes
+                        ? handedOver.has(skillTargetPath)
+                            ? `${skillTargetPath} was left in place when ${skillName} was no longer selected and differs from what LaunchBridge installs for it; left unchanged (--yes never replaces it).`
+                            : `${skillTargetPath} exists and was not installed by LaunchBridge; left unchanged (--yes never replaces it).`
+                        : 'Skipped by user';
+                    if (resolvedFlags.yes) warn(reason);
                     results.push({
                         skillName,
                         agent,
-                        success: true,
-                        error: 'Skipped by user',
+                        success: !resolvedFlags.yes,
+                        error: reason,
                         targetPath: skillTargetPath,
                     });
                     displayProgress(skillName, agent, 'skipped');
                     continue;
-                }
-
-                if (resolution === 'overwriteAll') {
-                    overwriteAll = true;
                 }
             }
 
@@ -2465,13 +2497,8 @@ async function main() {
         successful: results.filter(
             (r) => r.success && !r.error?.includes('Skipped')
         ),
-        failed: results.filter(
-            (r) => !r.success && !r.error?.includes('cancelled')
-        ),
-        skipped: results.filter(
-            (r) =>
-                r.error?.includes('Skipped') || r.error?.includes('cancelled')
-        ),
+        failed: results.filter((r) => !r.success),
+        skipped: results.filter((r) => r.error?.includes('Skipped')),
         warnings: venvWarning ? [venvWarning] : [],
     };
 

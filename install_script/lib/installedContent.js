@@ -212,13 +212,15 @@ export async function entriesNotInstalled(
  * @param {string | undefined} sourcePath - The skill's directory in this source
  * @param {string} [sourceRoot] - The LaunchBridge source; every link in the
  *   installed directory must resolve inside it (default: `sourcePath`)
- * @param {{ overrides?: Map<string, Buffer>, layout?: 'link' | 'copy' }} [options]
+ * @param {{ overrides?: Map<string, Buffer>, layout?: 'link' | 'copy', cleanBytecode?: (dir: string) => void | Promise<void> }} [options]
  *   `overrides`: files the installer writes itself in place of (or beside) the
  *   source's, by POSIX relative path: an AI skill's SKILL.md for every agent
  *   but Claude Code, and Codex's agents/openai.yaml. Each must be a regular
  *   file holding exactly these bytes. `layout`: how this run installs the
  *   skill (installer.js skillLayout); an installed folder laid out the other
  *   way doesn't match. Without it, either way matches.
+ *   `cleanBytecode`: defaults to removing bytecode immediately. The installer
+ *   can defer cleanup until the user has answered all prompts.
  * @returns {Promise<boolean>} true when the installed directory holds exactly the
  *   source's files: a link to the source folder, identical copies, or (an
  *   older symlink install) links to the matching source files
@@ -227,7 +229,7 @@ export async function installedSkillMatches(
     targetPath,
     sourcePath,
     sourceRoot = sourcePath,
-    { overrides, layout } = {}
+    { overrides, layout, cleanBytecode = removeInstalledBytecode } = {}
 ) {
     if (!sourcePath) return false;
     try {
@@ -252,7 +254,7 @@ export async function installedSkillMatches(
             }
         }
 
-        await removeInstalledBytecode(targetPath);
+        await cleanBytecode(targetPath);
         const own = new Map(
             [...(overrides ?? new Map())].map(([rel, bytes]) => [
                 path.join(...rel.split('/')),

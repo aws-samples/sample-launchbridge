@@ -55,11 +55,30 @@ const cancelAnyConflict = {
 };
 const orphans = (choice) => ({
     prompt: 'How to handle previously installed skills?',
-    keys: choice === 'remove' ? ENTER : `${DOWN}${DOWN}${ENTER}`,
+    keys: `${DOWN.repeat({ remove: 0, skip: 2, cancel: 3 }[choice])}${ENTER}`,
 });
 const defaultChoice = (prompt) => ({ prompt, keys: ENTER });
-// Ctrl-C at the prompt: the run stops there.
-const interruptAt = (prompt) => ({ prompt, signal: 'SIGINT' });
+
+// Stop during execution, before the pending record claims the named folder.
+// All interactive decisions have already been made at this point.
+function stopBeforeInstalling(target) {
+    const hook = `
+        import fs from 'node:fs/promises';
+        import path from 'node:path';
+        const rename = fs.rename;
+        fs.rename = async (from, to) => {
+            if (path.basename(to) === 'pending.json') {
+                const { targets } = JSON.parse(await fs.readFile(from, 'utf8'));
+                if (targets.includes(${JSON.stringify(target)})) {
+                    await fs.unlink(from);
+                    process.exit(130);
+                }
+            }
+            return rename(from, to);
+        };
+    `;
+    return ['--import', `data:text/javascript,${encodeURIComponent(hook)}`];
+}
 
 /**
  * Runs the installer, typing each answer once its prompt has been printed
@@ -67,18 +86,25 @@ const interruptAt = (prompt) => ({ prompt, signal: 'SIGINT' });
  * the run is stopped after a while without output.
  *
  * @param {string[]} args
- * @param {Array<{ prompt: string, keys?: string, signal?: string }>} answers -
- *     In order; one with a signal sends it to the installer instead of typing
- * @param {{ cwd: string, env: object, installer?: string }} options
+ * @param {Array<{ prompt: string, keys: string }>} answers - In order
+ * @param {{ cwd: string, env: object, installer?: string, nodeArgs?: string[] }} options
  * @returns {Promise<{ status: number | null, output: string, answered: number }>}
  */
-function runAnswering(args, answers, { cwd, env, installer = INSTALLER }) {
+function runAnswering(
+    args,
+    answers,
+    { cwd, env, installer = INSTALLER, nodeArgs = [] }
+) {
     return new Promise((resolve) => {
-        const child = spawn(process.execPath, [installer, ...args], {
-            cwd,
-            env,
-            stdio: ['pipe', 'pipe', 'pipe'],
-        });
+        const child = spawn(
+            process.execPath,
+            [...nodeArgs, installer, ...args],
+            {
+                cwd,
+                env,
+                stdio: ['pipe', 'pipe', 'pipe'],
+            }
+        );
         let output = '';
         let unseen = '';
         let answered = 0;
@@ -97,12 +123,11 @@ function runAnswering(args, answers, { cwd, env, installer = INSTALLER }) {
                 answered < answers.length &&
                 unseen.includes(answers[answered].prompt)
             ) {
-                const { prompt, keys, signal } = answers[answered];
+                const { prompt, keys } = answers[answered];
                 unseen = unseen.slice(unseen.indexOf(prompt) + prompt.length);
                 answered++;
                 setTimeout(() => {
-                    if (signal) child.kill(signal);
-                    else if (!child.stdin.destroyed) child.stdin.write(keys);
+                    if (!child.stdin.destroyed) child.stdin.write(keys);
                 }, 50);
             }
         });
@@ -185,8 +210,8 @@ describe.skipIf(!hasGit || process.platform === 'win32')(
                 encoding: 'utf-8',
                 env,
             });
-        const answering = (args, answers) =>
-            runAnswering(args, answers, { cwd, env });
+        const answering = (args, answers, nodeArgs) =>
+            runAnswering(args, answers, { cwd, env, nodeArgs });
         const globalRecord = () =>
             JSON.parse(
                 fs.readFileSync(
@@ -559,6 +584,53 @@ describe.skipIf(!hasGit || process.platform === 'win32')(
                 'copy',
             ];
 
+            it.each(['orphan', 'conflict'])(
+                'preserves the global install when cancelled at an %s decision',
+                async (cancelAt) => {
+                    expect(
+                        install(...globalArgs('lb-setup,testing-framework'))
+                            .status
+                    ).toBe(0);
+                    const before = globalRecord();
+                    const stateDir = path.join(state, 'launchbridge', 'global');
+                    const status = path.join(
+                        stateDir,
+                        'generated',
+                        'setup_status.md'
+                    );
+                    const beforeStatus = fs.readFileSync(status, 'utf8');
+                    const selection =
+                        cancelAt === 'orphan'
+                            ? 'lb-setup'
+                            : 'lb-setup,feature-recommendations';
+                    const answers = [confirm, orphans('cancel')];
+                    if (cancelAt === 'conflict') {
+                        fs.mkdirSync(globalSkill('feature-recommendations'));
+                        answers.splice(
+                            1,
+                            1,
+                            orphans('remove'),
+                            cancelAnyConflict
+                        );
+                    }
+
+                    const run = await answering(globalArgs(selection), answers);
+
+                    expect(run.status, run.output).toBe(0);
+                    expect(run.answered).toBe(answers.length);
+                    expect(run.output).toContain('Installation cancelled.');
+                    expect(globalRecord()).toEqual(before);
+                    expect(fs.readFileSync(status, 'utf8')).toBe(beforeStatus);
+                    expect(
+                        fs.existsSync(path.join(stateDir, 'pending.json'))
+                    ).toBe(false);
+                    expect(
+                        fs.existsSync(globalSkill('testing-framework'))
+                    ).toBe(true);
+                },
+                120000
+            );
+
             it('stays recorded when --yes leaves it, is offered on the next interactive run, and is LaunchBridge’s when selected again', async () => {
                 expect(
                     install(...globalArgs('lb-setup,testing-framework')).status
@@ -669,7 +741,7 @@ describe.skipIf(!hasGit || process.platform === 'win32')(
                 ]);
             }, 120000);
 
-            it('still gets a local install’s Python dependency config rewritten when it is kept', async () => {
+            it('defers local dependency repair and bytecode cleanup until the orphan decision', async () => {
                 const localArgs = (skills) => [
                     '--scope',
                     'local',
@@ -695,6 +767,25 @@ describe.skipIf(!hasGit || process.platform === 'win32')(
                 const record = path.join(repos, key, 'python_deps.json');
                 fs.rmSync(deps, { recursive: true });
                 fs.rmSync(record);
+                const bytecode = path.join(
+                    cwd,
+                    '.claude',
+                    'skills',
+                    'lb-setup',
+                    'stale.pyc'
+                );
+                fs.writeFileSync(bytecode, 'stale bytecode\n');
+
+                const cancelled = await answering(localArgs('lb-setup'), [
+                    confirm,
+                    orphans('cancel'),
+                ]);
+
+                expect(cancelled.status, cancelled.output).toBe(0);
+                expect(cancelled.answered).toBe(2);
+                expect(fs.existsSync(deps)).toBe(false);
+                expect(fs.existsSync(record)).toBe(false);
+                expect(fs.existsSync(bytecode)).toBe(true);
 
                 const run = await answering(localArgs('lb-setup'), [
                     confirm,
@@ -707,6 +798,7 @@ describe.skipIf(!hasGit || process.platform === 'win32')(
                     true
                 );
                 expect(fs.existsSync(record)).toBe(true);
+                expect(fs.existsSync(bytecode)).toBe(false);
             }, 120000);
 
             it('loses its record once removed, which the report counts', async () => {
@@ -836,18 +928,21 @@ describe.skipIf(!hasGit || process.platform === 'win32')(
                     env,
                 });
 
-            // Kiro already has a testing-framework folder of the user's, so
-            // the install asks about it once it has installed the rest, and
-            // Ctrl-C there stops it before it writes its record.
+            // Install the earlier folders, then stop before claiming Kiro's
+            // testing-framework folder or writing the manifest.
             async function stopAtTheLastFolder() {
                 fs.mkdirSync(path.dirname(mine()), { recursive: true });
                 fs.writeFileSync(mine(), 'mine\n');
-                const run = await answering(globalArgs(), [
-                    confirm,
-                    interruptAt('How to handle "testing-framework"?'),
-                ]);
+                const run = await answering(
+                    globalArgs(),
+                    [
+                        confirm,
+                        defaultChoice('How to handle "testing-framework"?'),
+                    ],
+                    stopBeforeInstalling('.kiro/skills/testing-framework')
+                );
                 expect(run.answered, run.output).toBe(2);
-                expect(run.status, run.output).not.toBe(0);
+                expect(run.status, run.output).toBe(130);
                 expect(
                     fs.existsSync(
                         path.join(
@@ -950,13 +1045,18 @@ describe.skipIf(!hasGit || process.platform === 'win32')(
                 fs.mkdirSync(path.dirname(mine()), { recursive: true });
                 fs.writeFileSync(mine(), 'mine\n');
 
-                const run = await answering(globalArgs(), [
-                    confirm,
-                    defaultChoice('How to handle "lb-setup"?'),
-                    interruptAt('How to handle "testing-framework"?'),
-                ]);
+                const run = await answering(
+                    globalArgs(),
+                    [
+                        confirm,
+                        defaultChoice('How to handle "lb-setup"?'),
+                        defaultChoice('How to handle "testing-framework"?'),
+                    ],
+                    stopBeforeInstalling('.kiro/skills/testing-framework')
+                );
 
                 expect(run.answered, run.output).toBe(3);
+                expect(run.status, run.output).toBe(130);
                 expect(fs.existsSync(theirs)).toBe(false);
                 expect(
                     JSON.parse(fs.readFileSync(pendingFile(), 'utf-8')).targets
@@ -1031,11 +1131,13 @@ describe.skipIf(!hasGit || process.platform === 'win32')(
                 );
                 fs.mkdirSync(path.dirname(theirs), { recursive: true });
                 fs.writeFileSync(theirs, 'theirs\n');
-                const stopped = await answering(globalArgs(), [
-                    confirm,
-                    interruptAt('How to handle "lb-setup"?'),
-                ]);
+                const stopped = await answering(
+                    globalArgs(),
+                    [confirm, defaultChoice('How to handle "lb-setup"?')],
+                    stopBeforeInstalling('.kiro/skills/lb-setup')
+                );
                 expect(stopped.answered, stopped.output).toBe(2);
+                expect(stopped.status, stopped.output).toBe(130);
                 expect(
                     JSON.parse(fs.readFileSync(pendingFile(), 'utf-8')).targets
                 ).toEqual([
@@ -1090,18 +1192,19 @@ describe.skipIf(!hasGit || process.platform === 'win32')(
                 path.join(home, '.cline', 'skills', 'lb-setup', 'MINE.md');
 
             // Claude Code has the skills. The re-run adds Kiro and Cline, which
-            // has an lb-setup folder of the user's: the run asks about it once
-            // it has installed Kiro's, and Ctrl-C there stops it.
+            // has an lb-setup folder of the user's. Stop after installing
+            // Kiro's folders, before claiming the Cline folder.
             async function stopAddingAgents() {
                 expect(install(...globalArgs('claude')).status).toBe(0);
                 fs.mkdirSync(path.dirname(mine()), { recursive: true });
                 fs.writeFileSync(mine(), 'mine\n');
-                const run = await answering(globalArgs('claude,kiro,cline'), [
-                    confirm,
-                    interruptAt('How to handle "lb-setup"?'),
-                ]);
+                const run = await answering(
+                    globalArgs('claude,kiro,cline'),
+                    [confirm, defaultChoice('How to handle "lb-setup"?')],
+                    stopBeforeInstalling('.cline/skills/lb-setup')
+                );
                 expect(run.answered, run.output).toBe(2);
-                expect(run.status, run.output).not.toBe(0);
+                expect(run.status, run.output).toBe(130);
                 expect(globalRecord().agents).toEqual(['claude']);
             }
 

@@ -50,9 +50,9 @@ export async function removePath(targetPath) {
  *     The check the skills directory must pass before it is scanned; default
  *     checkSkillsDirectory inside `targetRepository` (a global install passes
  *     checkGlobalSkillsDirectory)
- * @returns {Promise<{action: 'none' | 'skip' | 'cancel' | 'remove' | 'refused', removed: string[]}>}
+ * @returns {Promise<{action: 'none' | 'skip' | 'cancel' | 'remove' | 'refused', names: string[]}>}
  */
-export async function cleanupOrphanSkills({
+export async function planOrphanCleanup({
     baseTargetPath,
     targetRepository,
     selectedSkills,
@@ -67,12 +67,21 @@ export async function cleanupOrphanSkills({
         onWarn(
             `Not scanning ${baseTargetPath} for orphans: ${dirCheck.reason}`
         );
-        return { action: 'refused', removed: [] };
+        return { action: 'refused', names: [] };
     }
 
-    const existingEntries = await fs.readdir(baseTargetPath, {
-        withFileTypes: true,
-    });
+    let existingEntries;
+    try {
+        existingEntries = await fs.readdir(baseTargetPath, {
+            withFileTypes: true,
+        });
+    } catch (error) {
+        if (error.code === 'ENOENT') return { action: 'none', names: [] };
+        onWarn(
+            `Could not scan for orphaned skills in ${baseTargetPath}: ${error.message}`
+        );
+        return { action: 'refused', names: [] };
+    }
     const existingDirs = existingEntries
         .filter((e) => e.isDirectory() || e.isSymbolicLink())
         .map((e) => e.name);
@@ -82,29 +91,36 @@ export async function cleanupOrphanSkills({
         previouslyInstalled
     );
     if (orphans.length === 0) {
-        return { action: 'none', removed: [] };
+        return { action: 'none', names: [] };
     }
 
     if (yes) {
         onWarn(
             `Not removing ${orphans.length} skill(s) no longer selected in ${baseTargetPath} (--yes): ${orphans.join(', ')}. Re-run without --yes to remove them.`
         );
-        return { action: 'skip', removed: [] };
+        return { action: 'skip', names: [] };
     }
 
     const result = await prompt(orphans, baseTargetPath);
     if (result.action !== 'remove' || !result.names?.length) {
         return {
             action: result.action === 'cancel' ? 'cancel' : 'skip',
-            removed: [],
+            names: [],
         };
     }
 
+    return {
+        action: 'remove',
+        names: result.names.filter((orphan) => orphans.includes(orphan)),
+    };
+}
+
+export async function cleanupOrphanSkills(options) {
+    const { action, names } = await planOrphanCleanup(options);
     const removed = [];
-    for (const orphan of result.names) {
-        if (!orphans.includes(orphan)) continue;
-        await removePath(path.join(baseTargetPath, orphan));
+    for (const orphan of names) {
+        await removePath(path.join(options.baseTargetPath, orphan));
         removed.push(orphan);
     }
-    return { action: 'remove', removed };
+    return { action, removed };
 }
