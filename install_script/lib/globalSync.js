@@ -73,9 +73,9 @@ import {
     targetKey,
     readInstalledTargets,
 } from './installedTargets.js';
-import { removePath } from './orphanCleanup.js';
 import { safePathJoin } from './pathSanitizer.js';
 import { checkGlobalSkillsDirectory, checkWorkspace } from './pathValidator.js';
+import { replaceInstalledSkill } from './replaceInstalledSkill.js';
 import { discoverSkills, SKILL_REQUIRES_SETUP } from './skillDiscovery.js';
 import { uncommittedSkillChanges } from './sourceChanges.js';
 import {
@@ -268,8 +268,21 @@ export async function runGlobalSync(
     }
     const newHashes = await computeSkillHashes(nativePaths, { allowedRoot });
     const oldHashes = manifest.skillHashes || {};
+    // Older manifests have a single digest per native skill. Seed each copy
+    // before updating any of them so one agent can advance independently.
+    const nativeSkillHashes = {};
+    const outdatedTargets = new Set();
+    for (const key of method === 'copy' ? installed : []) {
+        if (typeof key !== 'string') continue;
+        const name = key.slice(key.lastIndexOf('/') + 1);
+        if (!Object.hasOwn(newHashes, name)) continue;
+        const digest = manifest.nativeSkillHashes?.[key] ?? oldHashes[name];
+        if (digest) nativeSkillHashes[key] = digest;
+        if (digest !== newHashes[name]) outdatedTargets.add(name);
+    }
     result.changedSkills = Object.keys(newHashes).filter(
-        (name) => newHashes[name] !== oldHashes[name]
+        (name) =>
+            newHashes[name] !== oldHashes[name] || outdatedTargets.has(name)
     );
     const changed = new Set(result.changedSkills);
     // Changed skills held at their recorded version, with their changed paths
@@ -354,8 +367,13 @@ export async function runGlobalSync(
     const reinstall = async (target, name) => {
         try {
             await ensureTargetDirectory(path.dirname(target));
-            await removePath(target);
-            await install(nativePaths[name], target);
+            await replaceInstalledSkill(
+                target,
+                (staged) => install(nativePaths[name], staged),
+                method === 'symlink'
+                    ? { linkSource: nativePaths[name] }
+                    : { digest: newHashes[name] }
+            );
             muted(`  Updated skill: ${name} (${target})`);
             if (!result.updatedSkills.includes(name)) {
                 result.updatedSkills.push(name);
@@ -376,7 +394,7 @@ export async function runGlobalSync(
      * Brings one recorded skill folder up to date.
      * @returns {Promise<'ok' | 'installed' | 'failed' | 'modified' | 'held'>}
      */
-    const syncTarget = async (target, name) => {
+    const syncTarget = async (target, name, recordedDigest) => {
         let layout;
         try {
             layout = await installedLayout(target);
@@ -428,30 +446,52 @@ export async function runGlobalSync(
         }
         // A changed skill's copy is replaced only while it holds what
         // LaunchBridge installed: anything else in it may be the user's.
+        const targetChanged = recordedDigest !== newHashes[name];
         if (
-            changed.has(name) &&
+            targetChanged &&
             layout === 'copy' &&
-            oldHashes[name] &&
-            (await computeContentHash(target)) === oldHashes[name]
+            recordedDigest &&
+            (await computeContentHash(target)) === recordedDigest
         ) {
             return reinstall(target, name);
         }
         return leaveAlone(
             target,
-            `${target} differs from what LaunchBridge installed, so it was left as it is${changed.has(name) ? ` and the update to ${name} was not copied into it` : ''}. To install it again, run 'launchbridge' and choose Global.`
+            `${target} differs from what LaunchBridge installed, so it was left as it is${targetChanged ? ` and the update to ${name} was not copied into it` : ''}. To install it again, run 'launchbridge' and choose Global.`
         );
     };
 
     const followedByLinks = new Set();
     for (const dirs of folders.values()) {
         for (const name of Object.keys(nativePaths)) {
-            const target = dirs
+            const targets = dirs
                 .map((dir) => safePathJoin(dir, name))
-                .find((t) => installed.has(targetKey(home, t)));
+                .filter((t) => installed.has(targetKey(home, t)));
+            const [target] = targets;
             if (!target) continue;
-            const outcome = await syncTarget(target, name);
-            if (outcome === 'failed') failed.add(name);
-            if (outcome === 'ok' && changed.has(name) && !held.has(name)) {
+            const outcome = await syncTarget(
+                target,
+                name,
+                nativeSkillHashes[targetKey(home, target)]
+            );
+            if (outcome === 'failed' || outcome === 'modified')
+                failed.add(name);
+            if (
+                method === 'copy' &&
+                (outcome === 'ok' || outcome === 'installed') &&
+                !held.has(name)
+            ) {
+                for (const installedPath of targets) {
+                    nativeSkillHashes[targetKey(home, installedPath)] =
+                        newHashes[name];
+                }
+            }
+            if (
+                method === 'symlink' &&
+                outcome === 'ok' &&
+                changed.has(name) &&
+                !held.has(name)
+            ) {
                 followedByLinks.add(name);
             }
         }
@@ -620,6 +660,7 @@ export async function runGlobalSync(
             ...recordedNative,
             ...external.newHashes,
         },
+        nativeSkillHashes: method === 'copy' ? nativeSkillHashes : undefined,
         externalSkillHashes: mergeExternalFolderHashes(
             manifest.externalSkillHashes,
             external.newFolderHashes

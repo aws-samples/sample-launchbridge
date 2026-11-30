@@ -2412,10 +2412,26 @@ async function main() {
                 // Kept in the user's state directory, never in a repository.
                 // `skills` lists every selected skill by name, and lb-setup
                 // reads the rest when it prepares a repository.
+                const nativeSkillHashes = {};
+                for (const key of method === 'copy' ? installedTargets : []) {
+                    const name = path.posix.basename(key);
+                    if (!nativeNames.has(name) || !currentHashes[name]) {
+                        continue;
+                    }
+                    const priorDigest =
+                        globalManifest?.nativeSkillHashes?.[key] ??
+                        globalManifest?.skillHashes?.[name];
+                    nativeSkillHashes[key] =
+                        installedNow.has(key) || matchingTargets.has(key)
+                            ? currentHashes[name]
+                            : (priorDigest ?? currentHashes[name]);
+                }
                 const globalManifestOut = {
                     schemaVersion: 1,
                     scope: 'global',
                     ...newManifest,
+                    nativeSkillHashes:
+                        method === 'copy' ? nativeSkillHashes : undefined,
                     skills: [...allSelectedSkills].sort(),
                     skillRequiresSetup: Object.fromEntries(
                         allSelectedSkills

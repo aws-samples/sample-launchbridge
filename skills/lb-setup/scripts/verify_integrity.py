@@ -648,6 +648,9 @@ def verify(target_repo: Path, scope: str = "local") -> dict:
             if (target_repo / rel).is_dir()
         ]
     skill_hashes = manifest["skillHashes"]
+    native_target_hashes = manifest.get("nativeSkillHashes") if global_scope else None
+    if not isinstance(native_target_hashes, dict):
+        native_target_hashes = {}
 
     # External skills are keyed by group in skill_hashes and must be verified from
     # externalSkillHashes instead. Prefer the recorded key list; without one, the
@@ -801,7 +804,12 @@ def verify(target_repo: Path, scope: str = "local") -> dict:
         for skill_name, expected in sorted(skill_hashes.items()):
             if skill_name in external_keys:
                 continue
-            check(skills_dir, skills_dir_rel, skill_name, expected)
+            check(
+                skills_dir,
+                skills_dir_rel,
+                skill_name,
+                native_target_hashes.get(f"{skills_dir_rel}/{skill_name}", expected),
+            )
 
         own_hashes = {**shared_hashes, **agent_hashes.get(agent, {})}
         for skill_name, expected in sorted(own_hashes.items()):

@@ -47,6 +47,7 @@ import { discoverSkills, validateSkillStructure } from './skillDiscovery.js';
 import { computeContentHash } from './contentHash.js';
 import { copySkill, createSymlink, skillLayout } from './installer.js';
 import { AGENTS, getSkillsDir } from './agentConfig.js';
+import { replaceInstalledSkill } from './replaceInstalledSkill.js';
 import { stripControlCharacters } from './terminalText.js';
 
 /** Path to the ai-skills submodule, relative to the LaunchBridge source root. */
@@ -1617,18 +1618,25 @@ async function updateGlobalAiSkills(
         const who = plan.folder.agents.join(', ');
         try {
             await fsp.mkdir(path.dirname(plan.target), { recursive: true });
-            await removePathRecursive(plan.target);
-            if (plan.layout === 'link') {
-                await createSymlink(plan.skill.path, plan.target);
-            } else {
-                await copy(plan.skill.path, plan.target);
-            }
-            await writeAgentFiles(
-                plan.skill,
-                plan.owner,
+            await replaceInstalledSkill(
                 plan.target,
-                agents,
-                'global'
+                async (staged) => {
+                    if (plan.layout === 'link') {
+                        await createSymlink(plan.skill.path, staged);
+                        return;
+                    }
+                    await copy(plan.skill.path, staged);
+                    await writeAgentFiles(
+                        plan.skill,
+                        plan.owner,
+                        staged,
+                        agents,
+                        'global'
+                    );
+                },
+                plan.layout === 'link'
+                    ? { linkSource: plan.skill.path }
+                    : { digest: plan.digest }
             );
             muted(`  Updated AI skill: ${plan.name} (${who})`);
             if (!result.updated.includes(plan.name)) {
@@ -1739,11 +1747,11 @@ async function updateGlobalAiSkills(
     // be updated keeps its own, and the group of a changed one keeps its hash.
     const keptGroups = new Set(skipped.map((n) => aiTrackingKey(n, aiSkills)));
     for (const plan of plans) {
-        const failed = plan.outcome === 'failed';
-        if (held.has(plan.name) || (failed && plan.changed)) {
+        const applied = plan.outcome === 'ok' || plan.outcome === 'installed';
+        if (held.has(plan.name) || (!applied && plan.changed)) {
             keptGroups.add(plan.skill.group);
         }
-        if (held.has(plan.name) || failed) continue;
+        if (held.has(plan.name) || !applied) continue;
         for (const agent of plan.folder.agents) {
             result.newFolderHashes[`${agent}/${plan.name}`] = plan.digest;
         }

@@ -7,7 +7,7 @@
  * temporary folders, so the user's own home is never touched.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -493,51 +493,82 @@ describe.skipIf(isWindows)('runGlobalSync', () => {
         expect(fs.readdirSync(path.join(root, 'elsewhere'))).toEqual([]);
     });
 
-    it.skipIf(isRoot)(
-        'keeps the digest of a skill it could not copy again, and the next update tries again',
-        async () => {
-            await installGlobally('copy');
-            const before = (await record()).skillHashes['testing-framework'];
-            fs.appendFileSync(
-                path.join(source, 'skills', 'testing-framework', 'SKILL.md'),
-                '\nA new instruction.\n'
-            );
-            const locked = skillDir('testing-framework');
-            fs.chmodSync(locked, 0o555);
-            const { ui, lines } = recordingUi();
-            let result;
-            try {
-                result = await runGlobalSync(source, ui, { home });
-            } finally {
-                fs.chmodSync(locked, 0o755);
-            }
-
-            expect(result.changedSkills).toEqual(['testing-framework']);
-            expect(result.updatedSkills).toEqual([]);
-            expect(result.problems).toHaveLength(1);
-            expect(result.problems[0]).toContain(`Could not update ${locked}`);
-            expect((await record()).skillHashes['testing-framework']).toBe(
-                before
-            );
-            expect(lines.muted.join('\n')).not.toContain('already up to date');
-            expect(lines.success).toEqual([]);
-
-            const retry = await runGlobalSync(source, quietUi(), { home });
-
-            expect(retry.problems).toEqual([]);
-            expect(retry.updatedSkills).toEqual(['testing-framework']);
-            expect(
-                fs.readFileSync(path.join(locked, 'SKILL.md'), 'utf8')
-            ).toContain('A new instruction.');
-            expect((await record()).skillHashes['testing-framework']).not.toBe(
-                before
-            );
-            if (hasPython) {
-                const check = verifyGlobal();
-                expect(check.status, check.stdout + check.stderr).toBe(0);
-            }
+    it('keeps a live copy and its digest when staging fails, and retries only that folder', async () => {
+        const agents = ['claude', 'kiro'];
+        await installGlobally('copy', {
+            agents,
+            installedTargets: targetsFor(agents, SKILLS),
+        });
+        const before = await record();
+        const legacy = { ...before };
+        delete legacy.nativeSkillHashes;
+        await writeGlobalState(GLOBAL_MANIFEST, JSON.stringify(legacy));
+        const name = 'testing-framework';
+        const kiro = path.join(home, '.kiro', 'skills', name);
+        const kiroMd = path.join(kiro, 'SKILL.md');
+        const beforeMd = fs.readFileSync(kiroMd, 'utf8');
+        fs.appendFileSync(
+            path.join(source, 'skills', name, 'SKILL.md'),
+            '\nA new instruction.\n'
+        );
+        const copyFile = fs.promises.copyFile;
+        const failCopy = vi
+            .spyOn(fs.promises, 'copyFile')
+            .mockImplementation(async (from, to, ...args) => {
+                await copyFile(from, to, ...args);
+                if (
+                    to.startsWith(
+                        path.join(path.dirname(kiro), '.launchbridge-update-')
+                    )
+                ) {
+                    throw new Error('simulated staging failure');
+                }
+            });
+        let result;
+        try {
+            result = await runGlobalSync(source, quietUi(), { home });
+        } finally {
+            failCopy.mockRestore();
         }
-    );
+
+        expect(result.changedSkills).toEqual([name]);
+        expect(result.updatedSkills).toEqual([name]);
+        expect(result.problems).toHaveLength(1);
+        expect(result.problems[0]).toContain('simulated staging failure');
+        expect(fs.readFileSync(kiroMd, 'utf8')).toBe(beforeMd);
+        expect(fs.readdirSync(path.dirname(kiro)).sort()).toEqual(
+            [...SKILLS].sort()
+        );
+        const kept = await record();
+        expect(kept.nativeSkillHashes[`.kiro/skills/${name}`]).toBe(
+            before.skillHashes[name]
+        );
+        expect(kept.nativeSkillHashes[`.claude/skills/${name}`]).not.toBe(
+            before.skillHashes[name]
+        );
+        if (hasPython) {
+            const check = verifyGlobal();
+            expect(check.status, check.stdout + check.stderr).toBe(0);
+        }
+
+        const { ui, lines } = recordingUi();
+        const retry = await runGlobalSync(source, ui, { home });
+
+        expect(retry.problems).toEqual([]);
+        expect(retry.updatedSkills).toEqual([name]);
+        expect(lines.muted).toContain(`  Updated skill: ${name} (${kiro})`);
+        expect(lines.muted).not.toContain(
+            `  Updated skill: ${name} (${skillDir(name)})`
+        );
+        expect(fs.readFileSync(kiroMd, 'utf8')).toContain('A new instruction.');
+        expect((await record()).skillHashes[name]).not.toBe(
+            before.skillHashes[name]
+        );
+        if (hasPython) {
+            const check = verifyGlobal();
+            expect(check.status, check.stdout + check.stderr).toBe(0);
+        }
+    });
 
     for (const method of ['copy', 'symlink']) {
         it(`installs again a recorded skill folder that is gone, unchanged or not (${method})`, async () => {
@@ -930,6 +961,15 @@ describe.skipIf(isWindows)('runGlobalSync', () => {
         expect(lines.warn).toContain(
             `  ${kiro} differs from what LaunchBridge installed, so it was left as it is and the update to testing-framework was not copied into it. To install it again, run 'launchbridge' and choose Global.`
         );
+
+        fs.unlinkSync(path.join(kiro, 'MY_NOTES.md'));
+        const retry = await runGlobalSync(source, quietUi(), { home });
+
+        expect(retry.modifiedTargets).toEqual([]);
+        expect(retry.updatedSkills).toEqual(['testing-framework']);
+        expect(fs.readFileSync(path.join(kiro, 'SKILL.md'), 'utf8')).toContain(
+            'A new step.'
+        );
     });
 
     it('does not make a skills folder that is gone as a whole again', async () => {
@@ -1033,52 +1073,64 @@ describe.skipIf(isWindows)('runGlobalSync', () => {
             }
         });
 
-        it.skipIf(isRoot)(
-            'keeps the digests of an AI skill it could not copy again for Kiro, and the next update tries again',
-            async () => {
-                const plan = await installWithAi('symlink');
-                const before = await record();
-                fs.appendFileSync(path.join(plan, 'SKILL.md'), 'A new step.\n');
-                fs.chmodSync(kiroPlan(), 0o555);
-                const { ui, lines } = recordingUi();
-                let result;
-                try {
-                    result = await runGlobalSync(source, ui, { home });
-                } finally {
-                    fs.chmodSync(kiroPlan(), 0o755);
-                }
-
-                expect(result.problems.join('\n')).toContain(
-                    'Could not update AI skill ai-plan for kiro'
-                );
-                const kept = await record();
-                expect(kept.externalSkillHashes['kiro/ai-plan']).toBe(
-                    before.externalSkillHashes['kiro/ai-plan']
-                );
-                expect(kept.skillHashes['ai-domain-research']).toBe(
-                    before.skillHashes['ai-domain-research']
-                );
-                // Claude Code's link already shows the change.
-                expect(kept.externalSkillHashes['claude/ai-plan']).not.toBe(
-                    before.externalSkillHashes['claude/ai-plan']
-                );
-                expect(lines.muted.join('\n')).not.toContain(
-                    'already up to date'
-                );
-
-                const retry = await runGlobalSync(source, quietUi(), { home });
-
-                expect(retry.problems).toEqual([]);
-                expect(retry.updatedSkills).toEqual(['ai-plan']);
-                expect(
-                    fs.readFileSync(path.join(kiroPlan(), 'SKILL.md'), 'utf8')
-                ).toContain('A new step.');
-                if (hasPython) {
-                    const check = verifyGlobal();
-                    expect(check.status, check.stdout + check.stderr).toBe(0);
-                }
+        it('restores the previous AI skill and digest if the final rename fails', async () => {
+            const plan = await installWithAi('symlink');
+            const before = await record();
+            const kiroMd = path.join(kiroPlan(), 'SKILL.md');
+            const beforeMd = fs.readFileSync(kiroMd, 'utf8');
+            fs.appendFileSync(path.join(plan, 'SKILL.md'), 'A new step.\n');
+            const rename = fs.promises.rename;
+            const failSwap = vi
+                .spyOn(fs.promises, 'rename')
+                .mockImplementation(async (from, to) => {
+                    if (
+                        path.basename(from) === 'replacement' &&
+                        to === kiroPlan()
+                    ) {
+                        throw new Error('simulated swap failure');
+                    }
+                    return rename(from, to);
+                });
+            const { ui, lines } = recordingUi();
+            let result;
+            try {
+                result = await runGlobalSync(source, ui, { home });
+            } finally {
+                failSwap.mockRestore();
             }
-        );
+
+            expect(result.problems.join('\n')).toContain(
+                'Could not update AI skill ai-plan for kiro'
+            );
+            expect(result.problems.join('\n')).toContain(
+                'simulated swap failure'
+            );
+            expect(fs.readFileSync(kiroMd, 'utf8')).toBe(beforeMd);
+            const kept = await record();
+            expect(kept.externalSkillHashes['kiro/ai-plan']).toBe(
+                before.externalSkillHashes['kiro/ai-plan']
+            );
+            expect(kept.skillHashes['ai-domain-research']).toBe(
+                before.skillHashes['ai-domain-research']
+            );
+            // Claude Code's link already shows the change.
+            expect(kept.externalSkillHashes['claude/ai-plan']).not.toBe(
+                before.externalSkillHashes['claude/ai-plan']
+            );
+            expect(lines.muted.join('\n')).not.toContain('already up to date');
+
+            const retry = await runGlobalSync(source, quietUi(), { home });
+
+            expect(retry.problems).toEqual([]);
+            expect(retry.updatedSkills).toEqual(['ai-plan']);
+            expect(
+                fs.readFileSync(path.join(kiroPlan(), 'SKILL.md'), 'utf8')
+            ).toContain('A new step.');
+            if (hasPython) {
+                const check = verifyGlobal();
+                expect(check.status, check.stdout + check.stderr).toBe(0);
+            }
+        });
 
         it.skipIf(!hasGit)(
             'keeps an AI skill the submodule has uncommitted changes to at its recorded version',
@@ -1235,6 +1287,15 @@ describe.skipIf(isWindows)('runGlobalSync', () => {
             expect(lines.warn).toContain(
                 `  ${kiroPlan()} differs from what LaunchBridge installed, so it was left as it is and the update to ai-plan was not copied into it. To install it again, run 'launchbridge' and choose Global.`
             );
+
+            fs.unlinkSync(path.join(kiroPlan(), 'MY_NOTES.md'));
+            const retry = await runGlobalSync(source, quietUi(), { home });
+
+            expect(retry.modifiedTargets).toEqual([]);
+            expect(retry.updatedSkills).toEqual(['ai-plan']);
+            expect(
+                fs.readFileSync(path.join(kiroPlan(), 'SKILL.md'), 'utf8')
+            ).toContain('A new step.');
         });
 
         it('does not make a skills folder that is gone again for an AI skill either', async () => {
