@@ -334,10 +334,50 @@ def test_a_skills_folder_that_is_gone_is_for_the_installer_to_restore(home, repo
     result = run_cli(str(repo), "--global")
 
     assert result.returncode == 1
+    assert "MISSING   ~/.claude/skills/lb-setup" in result.stdout
+    assert "MISSING   ~/.claude/skills/testing-framework" in result.stdout
     assert remedies(result.stdout) == [
         "No skills folder: run `launchbridge` again and choose Global to install "
         "the skills again (`launchbridge update` doesn't make a skills folder that "
         "is gone)."
+    ]
+
+
+@pytest.mark.parametrize("legacy_manifest", [False, True])
+def test_a_missing_shared_skills_folder_reports_each_active_skill_once(
+    home, repo, legacy_manifest
+):
+    installed(repo, agents="claude,codex,pi")
+
+    def record_leftover_skill(manifest):
+        manifest["installedTargets"].append(".agents/skills/deselected-skill")
+        if legacy_manifest:
+            del manifest["installedTargets"]
+            del manifest["skills"]
+        else:
+            # A selected skill that the installer did not put in this folder.
+            manifest["skills"].append("skipped-skill")
+
+    edit_manifest(record_leftover_skill)
+    shutil.rmtree(home / ".agents" / "skills")
+
+    result = run_cli(str(repo), "--global", "--json")
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    report = json.loads(result.stdout)
+    assert report["skills_dirs_checked"] == 1
+    assert report["matched"] == [
+        "~/.claude/skills/lb-setup",
+        "~/.claude/skills/testing-framework",
+    ]
+    assert report["missing"] == [
+        "~/.agents/skills/lb-setup",
+        "~/.agents/skills/testing-framework",
+    ]
+    assert vi.global_remedies(report) == [
+        "Missing skills folders (~/.agents/skills): run `launchbridge` again and "
+        "choose Global to install the skills again (`launchbridge update` doesn't "
+        "make a skills folder that is gone)."
     ]
 
 

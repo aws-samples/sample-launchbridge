@@ -647,6 +647,12 @@ def verify(target_repo: Path, scope: str = "local") -> dict:
             for name, rel in AGENT_SKILLS_DIRS.items()
             if (target_repo / rel).is_dir()
         ]
+    selected = manifest.get("skills") if global_scope else None
+    active_skills = (
+        [name for name in selected if isinstance(name, str)]
+        if isinstance(selected, list)
+        else None
+    )
     skill_hashes = manifest["skillHashes"]
     native_target_hashes = manifest.get("nativeSkillHashes") if global_scope else None
     if not isinstance(native_target_hashes, dict):
@@ -679,6 +685,7 @@ def verify(target_repo: Path, scope: str = "local") -> dict:
     matched: list[str] = []
     modified: list[dict] = []
     missing: list[str] = []
+    missing_skills_dirs: set[str] = set()
     # External skills whose per-folder digest was never recorded. Reported
     # separately: nothing is known to be wrong with them, but nothing was checked
     # either, and a blind spot must not be presented as a clean result.
@@ -797,7 +804,26 @@ def verify(target_repo: Path, scope: str = "local") -> dict:
         if skills_dir_rel is None:
             continue
         skills_dir = root / skills_dir_rel
+        own_hashes = {**shared_hashes, **agent_hashes.get(agent, {})}
         if not skills_dir.is_dir():
+            if not global_scope:
+                continue
+            # Older records may only describe installed folders through digests.
+            if active_skills is None or installed_targets is None:
+                expected_names = skill_hashes.keys() - external_keys
+                expected_names.update(own_hashes)
+                if active_skills is not None:
+                    expected_names.intersection_update(active_skills)
+            else:
+                expected_names = set(active_skills)
+            for skill_name in sorted(expected_names):
+                target = f"{skills_dir_rel}/{skill_name}"
+                if not SKILL_NAME.fullmatch(skill_name) or ".." in skill_name:
+                    continue
+                if installed_targets is not None and target not in installed_targets:
+                    continue
+                missing.append(f"~/{target}")
+                missing_skills_dirs.add(f"~/{skills_dir_rel}")
             continue
         checked_dirs += 1
 
@@ -811,7 +837,6 @@ def verify(target_repo: Path, scope: str = "local") -> dict:
                 native_target_hashes.get(f"{skills_dir_rel}/{skill_name}", expected),
             )
 
-        own_hashes = {**shared_hashes, **agent_hashes.get(agent, {})}
         for skill_name, expected in sorted(own_hashes.items()):
             check(skills_dir, skills_dir_rel, skill_name, expected)
 
@@ -885,11 +910,7 @@ def verify(target_repo: Path, scope: str = "local") -> dict:
     return {
         "scope": "global" if global_scope else "local",
         # Every skill a global install selected, by name (the record's `skills`).
-        "installed_skills": (
-            [s for s in manifest.get("skills") or [] if isinstance(s, str)]
-            if global_scope
-            else None
-        ),
+        "installed_skills": (active_skills or []) if global_scope else None,
         "baseline_source": baseline_source,
         # The LaunchBridge clone a global install came from (install_source.json).
         "install_source": source_root if global_scope else None,
@@ -900,7 +921,10 @@ def verify(target_repo: Path, scope: str = "local") -> dict:
         "skills_dirs_checked": checked_dirs,
         "matched": matched,
         "modified": modified,
-        "missing": missing,
+        "missing": list(dict.fromkeys(missing)) if global_scope else missing,
+        **(
+            {"missing_skills_dirs": sorted(missing_skills_dirs)} if global_scope else {}
+        ),
         "unverifiable": unverifiable,
         "bytecode_removed": bytecode[0],
         "agents_reference": agents_reference,
@@ -934,15 +958,23 @@ def global_remedies(report: dict) -> list[str]:
                 item["location"]
             )
     remedies = []
-    if report["missing"]:
+    absent_dirs = set(report.get("missing_skills_dirs", []))
+    if any(
+        location.rpartition("/")[0] not in absent_dirs for location in report["missing"]
+    ):
         remedies.append(
             "Missing skills: run `launchbridge update`, or `launchbridge` again "
             "and choose Global, to restore them (`launchbridge update` leaves out "
             "a skill the LaunchBridge clone has changes to that are not committed)."
         )
-    if not report["skills_dirs_checked"]:
+    if absent_dirs or not report["skills_dirs_checked"]:
+        label = (
+            f"Missing skills folders ({', '.join(sorted(absent_dirs))})"
+            if report["skills_dirs_checked"]
+            else "No skills folder"
+        )
         remedies.append(
-            "No skills folder: run `launchbridge` again and choose Global to "
+            f"{label}: run `launchbridge` again and choose Global to "
             "install the skills again (`launchbridge update` doesn't make a skills "
             "folder that is gone)."
         )
