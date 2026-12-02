@@ -11,6 +11,8 @@ import {
     defaultScope,
     promptForScope,
     resolveScope,
+    scopeRequiredReason,
+    globalPrecedenceNote,
     promptForConfirmation,
     promptForConflictResolution,
 } from '../../lib/promptManager.js';
@@ -124,6 +126,36 @@ describe('defaultScope', () => {
     });
 });
 
+describe('scopeRequiredReason', () => {
+    it('requires --scope only for --yes in a folder with no local install', () => {
+        expect(scopeRequiredReason({ scope: null, yes: true })).toMatch(
+            /--yes needs --scope/
+        );
+        expect(
+            scopeRequiredReason(
+                { scope: null, yes: true },
+                { localInstall: false, globalInstall: true }
+            )
+        ).toMatch(/--yes needs --scope/);
+        expect(
+            scopeRequiredReason(
+                { scope: null, yes: true },
+                { localInstall: true }
+            )
+        ).toBeNull();
+        expect(scopeRequiredReason({ scope: 'global', yes: true })).toBeNull();
+        expect(scopeRequiredReason({ scope: null, yes: false })).toBeNull();
+    });
+});
+
+describe('globalPrecedenceNote', () => {
+    it('says which agents run the global skills over a local install', () => {
+        const note = globalPrecedenceNote();
+        expect(note).toMatch(/Claude Code and Cline/);
+        expect(note).toMatch(/refuses to prepare those repositories/);
+    });
+});
+
 describe('resolveScope', () => {
     it('uses --scope when it is given', async () => {
         const prompt = vi.fn();
@@ -136,17 +168,17 @@ describe('resolveScope', () => {
         expect(prompt).not.toHaveBeenCalled();
     });
 
-    it('installs globally for --yes without --scope, without asking', async () => {
+    it('refuses --yes without --scope in a folder with no local install', async () => {
         const prompt = vi.fn();
-        expect(await resolveScope({ scope: null, yes: true }, prompt)).toBe(
-            'global'
-        );
-        expect(
-            await resolveScope({ scope: null, yes: true }, prompt, {
+        await expect(
+            resolveScope({ scope: null, yes: true }, prompt)
+        ).rejects.toThrow(/--yes needs --scope/);
+        await expect(
+            resolveScope({ scope: null, yes: true }, prompt, {
                 localInstall: false,
                 globalInstall: true,
             })
-        ).toBe('global');
+        ).rejects.toThrow(/--scope global.*--scope local/s);
         expect(prompt).not.toHaveBeenCalled();
     });
 

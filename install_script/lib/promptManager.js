@@ -163,10 +163,53 @@ export async function promptForScope(agents = [], existing = {}) {
 }
 
 /**
- * The install scope: the `--scope` flag; else, for a `--yes` run, which does
- * not ask for anything it has a default for, defaultScope's; else the scope
- * prompt, whose default is the same.
+ * Why a `--yes` run cannot go on without `--scope`, or null when it can. Only
+ * a folder with a local install has a scope a script can take without
+ * choosing it: Local, which updates that install. Anywhere else the choice
+ * changes which skills Claude Code and Cline run in other repositories, so
+ * it is not made for the script.
  *
+ * @param {{ scope?: Scope|null, yes?: boolean }} resolvedFlags
+ * @param {{ localInstall?: boolean }} [existing] - Whether the current folder
+ *     has a local install
+ * @returns {string | null}
+ */
+export function scopeRequiredReason(resolvedFlags, existing = {}) {
+    if (resolvedFlags.scope || !resolvedFlags.yes || existing.localInstall) {
+        return null;
+    }
+    return (
+        '--yes needs --scope here: this folder has no local install to update. ' +
+        "Pass '--scope global' to install the skills for every project (Claude Code " +
+        'and Cline then run them in place of a local install of the same skills ' +
+        "in other repositories), or '--scope local' to install into this " +
+        'repository as earlier versions did.'
+    );
+}
+
+/**
+ * The note shown when Global is chosen where there is no global install yet:
+ * the global skills take over from local installs in other repositories.
+ *
+ * @returns {string}
+ */
+export function globalPrecedenceNote() {
+    return (
+        'Claude Code and Cline run a global skill in place of a project skill of ' +
+        'the same name, so in your other repositories that have a local ' +
+        'LaunchBridge install they will run these global skills, and the global ' +
+        'lb-setup refuses to prepare those repositories (Kiro and Roo Code keep ' +
+        'running the local ones). See "Both installs in one repository" in the ' +
+        'User Guide.'
+    );
+}
+
+/**
+ * The install scope: the `--scope` flag; else, for a `--yes` run in a folder
+ * with a local install, Local (see scopeRequiredReason for anywhere else);
+ * else the scope prompt, whose default is defaultScope's.
+ *
+ * @throws {Error} For a `--yes` run without `--scope` where it is required
  * @param {{ scope?: Scope|null, yes?: boolean }} resolvedFlags
  * @param {() => Promise<Scope>} prompt
  * @param {{ localInstall?: boolean }} [existing] - Whether the current folder
@@ -175,6 +218,8 @@ export async function promptForScope(agents = [], existing = {}) {
  */
 export async function resolveScope(resolvedFlags, prompt, existing = {}) {
     if (resolvedFlags.scope) return resolvedFlags.scope;
+    const required = scopeRequiredReason(resolvedFlags, existing);
+    if (required) throw new Error(required);
     if (resolvedFlags.yes) return defaultScope(existing);
     return prompt();
 }

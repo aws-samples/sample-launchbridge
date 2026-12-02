@@ -760,7 +760,7 @@ describe.skipIf(!hasGit || isWindows)('launchbridge --scope global', () => {
         120000
     );
 
-    it('installs globally for --yes without --scope', () => {
+    it('refuses --yes without --scope where there is no local install, writing nothing', () => {
         const result = install(
             '--agent',
             'claude',
@@ -770,13 +770,86 @@ describe.skipIf(!hasGit || isWindows)('launchbridge --scope global', () => {
             'copy',
             '--yes'
         );
-        expect(result.status, result.stdout + result.stderr).toBe(0);
-        expect(
-            fs.existsSync(
-                path.join(ctx.home, '.claude', 'skills', 'lb-setup', 'SKILL.md')
-            )
-        ).toBe(true);
+        expect(result.status, result.stdout + result.stderr).toBe(1);
+        expect(result.stdout + result.stderr).toMatch(/--yes needs --scope/);
+        expect(fs.existsSync(path.join(ctx.home, '.claude'))).toBe(false);
         expect(fs.readdirSync(cwd)).toEqual([]);
+    }, 120000);
+
+    it('notes on a first global install that it takes over from local installs elsewhere', () => {
+        const result = install(
+            '--scope',
+            'global',
+            '--agent',
+            'claude',
+            '--skills',
+            'lb-setup',
+            '--method',
+            'copy',
+            '--yes'
+        );
+        expect(result.status, result.stdout + result.stderr).toBe(0);
+        expect(result.stdout + result.stderr).toMatch(
+            /Claude Code and Cline run a global skill in place of a project skill/
+        );
+        const again = install(
+            '--scope',
+            'global',
+            '--agent',
+            'claude',
+            '--skills',
+            'lb-setup',
+            '--method',
+            'copy',
+            '--yes'
+        );
+        expect(again.status, again.stdout + again.stderr).toBe(0);
+        expect(again.stdout + again.stderr).not.toMatch(
+            /run a global skill in place of a project skill/
+        );
+    }, 120000);
+
+    it('moves a global copy install recorded from another clone to this one, even when every copy matches', () => {
+        const args = [
+            '--scope',
+            'global',
+            '--agent',
+            'claude',
+            '--skills',
+            'lb-setup',
+            '--method',
+            'copy',
+            '--yes',
+        ];
+        const first = install(...args);
+        expect(first.status, first.stdout + first.stderr).toBe(0);
+        const file = path.join(
+            ctx.state,
+            'launchbridge',
+            'global',
+            GLOBAL_MANIFEST
+        );
+        const moved = path.join(ctx.home, 'old-launchbridge-clone');
+        fs.writeFileSync(
+            file,
+            JSON.stringify({ ...manifest(), sourcePath: moved }, null, 2)
+        );
+
+        const again = install(...args);
+
+        expect(again.status, again.stdout + again.stderr).toBe(0);
+        expect(again.stdout + again.stderr).toContain(
+            `The global install came from ${moved}`
+        );
+        expect(fs.realpathSync(manifest().sourcePath)).toBe(
+            fs.realpathSync(REPO_ROOT)
+        );
+
+        const third = install(...args);
+        expect(third.status, third.stdout + third.stderr).toBe(0);
+        expect(third.stdout + third.stderr).not.toContain(
+            'The global install came from'
+        );
     }, 120000);
 
     it('puts Codex skills in ~/.agents/skills', () => {

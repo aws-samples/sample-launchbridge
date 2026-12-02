@@ -64,7 +64,7 @@ The installer will walk you through a short set of prompts:
 
 When it finishes, you'll see a success banner and a note to run `lb-setup`.
 
-For scripted installs, `--scope global|local` skips the scope prompt (with `--yes` and no `--scope`, the installer takes the prompt's default); see [Non-Interactive CLI Flags](docs/USER_GUIDE.md#non-interactive-cli-flags).
+For scripted installs, `--scope global|local` skips the scope prompt (with `--yes` and no `--scope`, the installer updates the local install in a folder that has one, and anywhere else stops and asks for `--scope`); see [Non-Interactive CLI Flags](docs/USER_GUIDE.md#non-interactive-cli-flags).
 
 ---
 

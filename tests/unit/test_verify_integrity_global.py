@@ -363,22 +363,51 @@ def test_a_missing_shared_skills_folder_reports_each_active_skill_once(
 
     result = run_cli(str(repo), "--global", "--json")
 
-    assert result.returncode == 1, result.stdout + result.stderr
+    # The folder is gone as a whole, as when an agent is removed: a note, not a
+    # failure, so lb-setup keeps working for the agents whose folders are there.
+    assert result.returncode == 0, result.stdout + result.stderr
     report = json.loads(result.stdout)
+    assert report["ok"] is True
     assert report["skills_dirs_checked"] == 1
     assert report["matched"] == [
         "~/.claude/skills/lb-setup",
         "~/.claude/skills/testing-framework",
     ]
-    assert report["missing"] == [
+    assert report["missing"] == []
+    assert report["missing_skills_dirs"] == ["~/.agents/skills"]
+    assert report["skills_in_missing_dirs"] == [
         "~/.agents/skills/lb-setup",
         "~/.agents/skills/testing-framework",
     ]
-    assert vi.global_remedies(report) == [
-        "Missing skills folders (~/.agents/skills): run `launchbridge` again and "
-        "choose Global to install the skills again (`launchbridge update` doesn't "
-        "make a skills folder that is gone)."
-    ]
+    assert vi.global_remedies(report) == []
+
+    text = run_cli(str(repo), "--global")
+    assert text.returncode == 0, text.stdout + text.stderr
+    assert "MISSING" not in text.stdout
+    assert (
+        "NOTE  ~/.agents/skills is gone, so the skills LaunchBridge installed there "
+        "were not checked (lb-setup, testing-framework)"
+    ) in text.stdout
+    assert "OK — every installed skill in the skills folders that are there" in (
+        text.stdout
+    )
+
+
+def test_a_gone_skills_folder_does_not_hide_a_failure_elsewhere(home, repo):
+    installed(repo, agents="claude,kiro")
+    shutil.rmtree(home / ".kiro" / "skills")
+    skill_md = home / ".claude" / "skills" / "testing-framework" / "SKILL.md"
+    skill_md.write_text(skill_md.read_text() + "\nAn edit.\n")
+
+    result = run_cli(str(repo), "--global")
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "MODIFIED  ~/.claude/skills/testing-framework" in result.stdout
+    assert "MISSING" not in result.stdout
+    assert "NOTE  ~/.kiro/skills is gone" in result.stdout
+    assert not any(
+        line.startswith("Missing skills folders") for line in remedies(result.stdout)
+    )
 
 
 def test_a_symlink_install_links_each_skill_folder_to_the_source(home, repo):

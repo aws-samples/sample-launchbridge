@@ -24,6 +24,8 @@ import {
     defaultScope,
     promptForScope,
     resolveScope,
+    scopeRequiredReason,
+    globalPrecedenceNote,
     promptForSkillCategories,
     promptForMethod,
     promptForConfirmation,
@@ -685,6 +687,13 @@ async function main() {
         localInstall: hasLocalInstall,
         globalInstall: Boolean(globalManifest),
     };
+    // A --yes run without --scope stops before anything is asked or written
+    // where no local install makes the choice for it.
+    const scopeRequired = scopeRequiredReason(resolvedFlags, existingInstalls);
+    if (scopeRequired) {
+        uiError(scopeRequired);
+        process.exit(1);
+    }
     const agentsFrom = resolvedFlags.scope ?? defaultScope(existingInstalls);
     const manifestAgents =
         (agentsFrom === 'local' ? localManifest : globalManifest)?.agents ??
@@ -716,6 +725,8 @@ async function main() {
         warn(
             `This folder also has a local LaunchBridge install. ${bothInstalls}`
         );
+    } else if (scope === 'global' && !globalManifest) {
+        warn(globalPrecedenceNote());
     } else if (scope === 'local' && globalManifest) {
         warn(`A global LaunchBridge install exists too. ${bothInstalls}`);
     }
@@ -1618,6 +1629,24 @@ async function main() {
                 }
             }
 
+            // A global install recorded from another clone (moved, cloned
+            // again, or the npm package in place of a dev clone) is moved to
+            // this one: 'launchbridge update' only syncs it from the clone its
+            // record names, so the record is written again even when every
+            // copy already matches.
+            let sourceMoved = false;
+            if (scope === 'global' && existingManifest?.sourcePath) {
+                const recorded = await fs
+                    .realpath(existingManifest.sourcePath)
+                    .catch(() => null);
+                sourceMoved = recorded !== (await fs.realpath(sourcePath));
+                if (sourceMoved) {
+                    warn(
+                        `The global install came from ${stripControlCharacters(existingManifest.sourcePath)}; it is recorded as coming from this clone (${sourcePath}) from now on, so 'launchbridge update' from here updates it.`
+                    );
+                }
+            }
+
             // Restore the local dependency record even when there is nothing
             // to install. It can be missing after a move or on a new machine.
             refreshLocalDependencies =
@@ -1630,7 +1659,8 @@ async function main() {
                 !assetsStale &&
                 !orphansToOffer &&
                 handedOver.size === 0 &&
-                !unfinishedRun
+                !unfinishedRun &&
+                !sourceMoved
             ) {
                 await refreshExistingInstall();
                 const emptyReport = {

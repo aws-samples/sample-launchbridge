@@ -939,6 +939,7 @@ describe.skipIf(isWindows)('runGlobalSync', () => {
             path.join(source, 'skills', 'testing-framework', 'SKILL.md'),
             '\nA new step.\n'
         );
+        const before = await record();
         const { ui, lines } = recordingUi();
 
         const result = await runGlobalSync(source, ui, { home });
@@ -946,6 +947,18 @@ describe.skipIf(isWindows)('runGlobalSync', () => {
         expect(result.updatedSkills).toEqual(['testing-framework']);
         expect(result.modifiedTargets).toEqual([kiro]);
         expect(result.problems).toEqual([]);
+        // The skill's shared digest moves on with Claude Code's copy, so
+        // repositories reset its setup; Kiro's edited copy keeps its own.
+        const after = await record();
+        expect(after.skillHashes['testing-framework']).not.toBe(
+            before.skillHashes['testing-framework']
+        );
+        expect(
+            after.nativeSkillHashes['.claude/skills/testing-framework']
+        ).toBe(after.skillHashes['testing-framework']);
+        expect(after.nativeSkillHashes['.kiro/skills/testing-framework']).toBe(
+            before.skillHashes['testing-framework']
+        );
         expect(fs.readFileSync(path.join(kiro, 'MY_NOTES.md'), 'utf8')).toBe(
             'mine\n'
         );
@@ -970,6 +983,43 @@ describe.skipIf(isWindows)('runGlobalSync', () => {
         expect(fs.readFileSync(path.join(kiro, 'SKILL.md'), 'utf8')).toContain(
             'A new step.'
         );
+    });
+
+    it('records a changed skill for its links when another agent’s copy of it was left alone (symlink)', async () => {
+        const agents = ['claude', 'kiro'];
+        await installGlobally('symlink', {
+            agents,
+            installedTargets: targetsFor(agents, SKILLS),
+        });
+        const kiro = path.join(home, '.kiro', 'skills', 'testing-framework');
+        fs.unlinkSync(kiro);
+        fs.cpSync(path.join(source, 'skills', 'testing-framework'), kiro, {
+            recursive: true,
+        });
+        fs.writeFileSync(path.join(kiro, 'MY_RULES.md'), 'mine\n');
+        fs.appendFileSync(
+            path.join(source, 'skills', 'testing-framework', 'SKILL.md'),
+            '\nA new step.\n'
+        );
+        const before = await record();
+
+        const result = await runGlobalSync(source, quietUi(), { home });
+
+        expect(result.modifiedTargets).toEqual([kiro]);
+        expect(result.problems).toEqual([]);
+        expect((await record()).skillHashes['testing-framework']).not.toBe(
+            before.skillHashes['testing-framework']
+        );
+        if (hasPython) {
+            const check = verifyGlobal();
+            expect(check.status, check.stdout + check.stderr).toBe(1);
+            expect(check.stdout).toContain(
+                'MODIFIED  ~/.kiro/skills/testing-framework'
+            );
+            expect(check.stdout).not.toContain(
+                'MODIFIED  ~/.claude/skills/testing-framework'
+            );
+        }
     });
 
     it('does not make a skills folder that is gone as a whole again', async () => {

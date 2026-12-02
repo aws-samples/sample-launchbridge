@@ -474,8 +474,10 @@ export async function runGlobalSync(
                 name,
                 nativeSkillHashes[targetKey(home, target)]
             );
-            if (outcome === 'failed' || outcome === 'modified')
-                failed.add(name);
+            // A copy left alone because it was edited keeps its own digest
+            // (nativeSkillHashes), so the skill's shared digest still moves on
+            // for the copies that were updated and the repositories using them.
+            if (outcome === 'failed') failed.add(name);
             if (
                 method === 'copy' &&
                 (outcome === 'ok' || outcome === 'installed') &&

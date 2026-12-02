@@ -51,7 +51,8 @@ Usage:
     python3 verify_integrity.py <target_repo_abs_path> --global [--json]
 
 Exit codes:
-    0  every installed skill matches the baseline
+    0  every installed skill matches the baseline (with --global, a skills folder
+       that is gone as a whole is a note, not a failure, while another is there)
     1  at least one skill is modified or missing
     2  the check could not run (no baseline, unreadable, bad arguments)
 
@@ -686,6 +687,12 @@ def verify(target_repo: Path, scope: str = "local") -> dict:
     modified: list[dict] = []
     missing: list[str] = []
     missing_skills_dirs: set[str] = set()
+    # Skills recorded in a global skills folder that is gone as a whole (an
+    # agent the user removed, say). `launchbridge update` treats that as
+    # deliberate, and the lb-setup running this check is in a folder that is
+    # there, so they are reported as a note rather than a failure, unless no
+    # skills folder is left at all.
+    gone: list[str] = []
     # External skills whose per-folder digest was never recorded. Reported
     # separately: nothing is known to be wrong with them, but nothing was checked
     # either, and a blind spot must not be presented as a clean result.
@@ -822,7 +829,7 @@ def verify(target_repo: Path, scope: str = "local") -> dict:
                     continue
                 if installed_targets is not None and target not in installed_targets:
                     continue
-                missing.append(f"~/{target}")
+                gone.append(f"~/{target}")
                 missing_skills_dirs.add(f"~/{skills_dir_rel}")
             continue
         checked_dirs += 1
@@ -907,6 +914,10 @@ def verify(target_repo: Path, scope: str = "local") -> dict:
                 "actual": actual_agents_hash,
             }
 
+    if checked_dirs == 0:
+        missing.extend(gone)
+        gone = []
+
     return {
         "scope": "global" if global_scope else "local",
         # Every skill a global install selected, by name (the record's `skills`).
@@ -923,7 +934,13 @@ def verify(target_repo: Path, scope: str = "local") -> dict:
         "modified": modified,
         "missing": list(dict.fromkeys(missing)) if global_scope else missing,
         **(
-            {"missing_skills_dirs": sorted(missing_skills_dirs)} if global_scope else {}
+            {
+                "missing_skills_dirs": sorted(missing_skills_dirs),
+                # Not failures: see `gone` above.
+                "skills_in_missing_dirs": list(dict.fromkeys(gone)),
+            }
+            if global_scope
+            else {}
         ),
         "unverifiable": unverifiable,
         "bytecode_removed": bytecode[0],
@@ -967,14 +984,11 @@ def global_remedies(report: dict) -> list[str]:
             "and choose Global, to restore them (`launchbridge update` leaves out "
             "a skill the LaunchBridge clone has changes to that are not committed)."
         )
-    if absent_dirs or not report["skills_dirs_checked"]:
-        label = (
-            f"Missing skills folders ({', '.join(sorted(absent_dirs))})"
-            if report["skills_dirs_checked"]
-            else "No skills folder"
-        )
+    # A skills folder that is gone while others are there is a note, not a
+    # failure (print_report gives its fix); only no folder at all is one.
+    if not report["skills_dirs_checked"]:
         remedies.append(
-            f"{label}: run `launchbridge` again and choose Global to "
+            "No skills folder: run `launchbridge` again and choose Global to "
             "install the skills again (`launchbridge update` doesn't make a skills "
             "folder that is gone)."
         )
@@ -1057,6 +1071,19 @@ def print_report(report: dict) -> None:
     for location in report["missing"]:
         print(f"\nMISSING   {location}")
 
+    gone_by_dir: dict[str, list[str]] = {}
+    for location in report.get("skills_in_missing_dirs", []):
+        skills_dir, _, name = location.rpartition("/")
+        gone_by_dir.setdefault(skills_dir, []).append(name)
+    for skills_dir, names in sorted(gone_by_dir.items()):
+        print(
+            f"\nNOTE  {skills_dir} is gone, so the skills LaunchBridge installed "
+            f"there were not checked ({', '.join(names)}), and the agents that use "
+            "that folder don't have them. This is not a failure: removing a skills "
+            "folder (an agent you no longer use, say) is left as it is. To install "
+            "them there again, run `launchbridge` and choose Global."
+        )
+
     for item in report.get("unverifiable", []):
         keys = ", ".join(item["manifest_keys"])
         label = item.get("label", "external skills")
@@ -1088,6 +1115,12 @@ def print_report(report: dict) -> None:
                 "\nOK, WITH A GAP — every skill that could be checked matches the "
                 "digest recorded at install, but the skills listed above were not "
                 "checked at all. Do not read this as a clean result for them."
+            )
+        elif report.get("skills_in_missing_dirs"):
+            print(
+                "\nOK — every installed skill in the skills folders that are there "
+                "matches the digest recorded at install (see the NOTE above for a "
+                "skills folder that is gone)."
             )
         else:
             print(
