@@ -1046,7 +1046,18 @@ Once all skills in the list are processed:
 
 1. Read `setup_status.md` and check every row that is not `not installed`
 2. If any row is still `in progress`, attempt to resume it before finishing
-3. **Tailor AGENTS.md to installed skills (always runs — even on resume):** Read `setup_status.md` and determine the full installed skill set (all rows that are not `not installed`). The AI skill group rows (`ai-domain-<domain>`, e.g. `ai-domain-research`, `ai-domain-human-docs`) are **not** native `### <skill>` sections — they are handled by the dedicated `## AI Skills` rule below. Then edit `AGENTS.md` at the project root to reflect exactly those skills. This step re-runs every time lb-setup is triggered because the installed skill set may have changed since the last run.
+3. **Check that the MCP servers are registered (always runs — even on resume).** An agent's file tools can deny a write to its own settings folder, or report a write that never happened (Kiro's `.kiro/settings/`; see the File & Directory Creation Fallback), so the MCP config Step 2 wrote may not be on disk. Check it from the shell, with the agent detected in Step 2 item 4 — `kiro` for Kiro, `claude` for Claude Code, `roo` for Roo Code, `codex` for Codex, `cline` for Cline:
+
+   ```bash
+   python3 -I "{skill_dir}/scripts/check_mcp_config.py" "{codebase_abs_path}" --agent {agent}
+   ```
+
+   On Windows, use `python` instead of `python3`. It reads every config file Step 2 writes for that agent (both of Codex's and both of Cline's) and checks that each server the template defines for the installed skills is registered with the command and args Step 2 builds. For any other agent there is nothing to check: say in the Setup Summary, under **For your information**, that the MCP config was not checked.
+   - **Exit 0** — nothing to report.
+   - **Exit 1** — if the output says this Python can't read TOML, run the command again with `"{base_python}" -I -S` (Step 2 item 5) in place of `python3 -I` first. If it still exits 1, set `mcp-setup` to `in progress` in `setup_status.md` and report the output under **Needs your attention**: the servers it names are not available, so the skills that use them (see the server list under MCP Server Setup) won't work. Tell the user that running lb-setup again rewrites the config, and, if writing it keeps failing, give them the ready-to-paste command from the File & Directory Creation Fallback (item 2) with the complete file substituted.
+   - **Exit 2** — the check could not run. Say under **For your information** that the MCP config was not checked, with its message.
+
+4. **Tailor AGENTS.md to installed skills (always runs — even on resume):** Read `setup_status.md` and determine the full installed skill set (all rows that are not `not installed`). The AI skill group rows (`ai-domain-<domain>`, e.g. `ai-domain-research`, `ai-domain-human-docs`) are **not** native `### <skill>` sections — they are handled by the dedicated `## AI Skills` rule below. Then edit `AGENTS.md` at the project root to reflect exactly those skills. This step re-runs every time lb-setup is triggered because the installed skill set may have changed since the last run.
 
    If the integrity check (Step 0c) reported `.lb_workspace/config/lb_agents_reference.md` as modified, skip this step and say so in the setup notes: a changed reference would put its text into `AGENTS.md` as LaunchBridge's instructions; re-running the installer restores it.
 
@@ -1064,9 +1075,10 @@ Once all skills in the list are processed:
    - Preserve all other sections (AWS Configuration, General Rules, Skill Execution Protocol) unchanged, and the development-context block between `<!-- ai-skills:dev-context -->` and `<!-- /ai-skills:dev-context -->` that `/ai-scaffold-dev-context` writes: `ai-implement` reads its `verify` commands.
    - **Keep the `lb_env` example in `## AWS Configuration` as placeholders** (`<your-profile>`, `<your-codebase-path>`). Never write this machine's real path or profile into it: `AGENTS.md` is tracked, and a real `codebase_abs_path` publishes the user's home directory and username. The real values belong only in `.lb_workspace/config/lb_env`, which is gitignored.
 
-4. **Setup Summary** — the one report of the run. Give it in this order, leaving out
+5. **Setup Summary** — the one report of the run. Give it in this order, leaving out
    any empty section:
-   1. **Needs your attention** — skills the integrity check skipped (name each, ask
+   1. **Needs your attention** — MCP servers the check in item 3 found missing or
+      differing, skills the integrity check skipped (name each, ask
       whether the change was an upgrade, an intended edit, or neither; see Step 0c),
       indexing refused by the ceiling (count and ceiling), and indexing skipped at
       the checkpoint.
@@ -1074,9 +1086,10 @@ Once all skills in the list are processed:
       they govern what the agent does, and tracking them is what makes a later
       change to them visible in review.
    3. **For your information** — the permission check's exit 3 line or inconclusive
-      notes, `NOT CHECKED` external skills, the AWS Budgets recommendation.
+      notes, `NOT CHECKED` external skills, an MCP config item 3 did not check, the
+      AWS Budgets recommendation.
    4. **Set up** — what was set up and what, if anything, is still pending.
-5. **AWS model access reminder:** Read `setup_status.md` and check which of the following skills are installed (status is not `not installed`). Also read `AWS_AUTH_METHOD` from `.lb_workspace/config/lb_env` and remind the user of any action needed before running skills:
+6. **AWS model access reminder:** Read `setup_status.md` and check which of the following skills are installed (status is not `not installed`). Also read `AWS_AUTH_METHOD` from `.lb_workspace/config/lb_env` and remind the user of any action needed before running skills:
    - `iam_instance_profile` or `container_role` — no action needed; credentials are automatic
    - `env_vars` — remind the user to export `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and optionally `AWS_SESSION_TOKEN` in their shell before running any skill
    - `aws_profile` — remind the user to set the profile before running any skill that calls AWS:
@@ -1099,7 +1112,7 @@ Once all skills in the list are processed:
 
    If none of these skills are installed, skip this reminder entirely.
 
-6. **MCP server reload reminder:** Always display the following message to the user at the end of every lb-setup run, regardless of whether MCP config changed. Tailor the message to the detected agent:
+7. **MCP server reload reminder:** Always display the following message to the user at the end of every lb-setup run, regardless of whether MCP config changed. When the check in item 3 exited 1, say first that reloading won't connect the servers it named until their config is written. Tailor the message to the detected agent:
    - **Kiro**: "**Action required:** Please reload the MCP servers in Kiro — open the Kiro panel, go to MCP Servers, and click Reconnect (or restart Kiro). Confirm the connections are active before using MCP tools like `codebase_artifact_query`."
    - **Claude Code**: "**Action required:** Please reload your Claude Code session (reopen a new session and run `/mcp` to confirm the connections) so that MCP tools like `codebase_artifact_query` are connected and available."
    - **Codex**: "**Action required:** Please restart your Codex CLI session so the updated `.codex/config.toml` takes effect. For the VS Code extension, the global `~/.codex/config.toml` has also been updated — restart the extension to pick up the changes. MCP tools like `codebase_artifact_query` should then be available in both CLI and extension."
