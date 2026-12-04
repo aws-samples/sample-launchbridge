@@ -3,7 +3,7 @@
 
 import chalk from 'chalk';
 import { AGENTS } from './agentConfig.js';
-import { section, kv, divider, spacer, muted, successBanner } from './ui.js';
+import { section, kv, divider, spacer, muted, nextStepPanel } from './ui.js';
 
 /**
  * Reporter Module
@@ -317,11 +317,28 @@ export function buildLifecycleReport(
     };
 }
 
-/** The next step a lifecycle report ends with. */
-function lbSetupBanner(scope) {
-    return scope === 'global'
-        ? 'Skills installed globally — open your agent in a repository and run the skill "lb-setup" to prepare it'
-        : 'Skills installed — open your agent and run the skill "lb-setup" or ask your agent to start the LaunchBridge skills';
+/** The next step a lifecycle report ends with: running lb-setup. */
+function displayLbSetupStep(scope) {
+    const run =
+        '2. Run the skill "lb-setup", or ask the agent to "set up LaunchBridge".';
+    if (scope === 'global') {
+        nextStepPanel(
+            'Run lb-setup in each repository',
+            [
+                '1. Open your agent in a repository.',
+                run,
+                '',
+                'The skills are installed globally, so do this once in every repository you use them in.',
+            ],
+            { highlight: 'lb-setup' }
+        );
+    } else {
+        nextStepPanel(
+            'Run lb-setup in this project',
+            ['1. Open your agent in this project.', run],
+            { highlight: 'lb-setup' }
+        );
+    }
 }
 
 /**
@@ -365,7 +382,7 @@ export function displayLifecycleReport(report) {
             _displayFailed(report.failed);
             _displayWarnings(report.warnings);
             if (report.needsLbSetup) {
-                successBanner(lbSetupBanner(report.scope));
+                displayLbSetupStep(report.scope);
             }
             return;
         }
@@ -439,7 +456,7 @@ export function displayLifecycleReport(report) {
 
     // Next-step guidance
     if (report.needsLbSetup) {
-        successBanner(lbSetupBanner(report.scope));
+        displayLbSetupStep(report.scope);
     }
 
     divider();

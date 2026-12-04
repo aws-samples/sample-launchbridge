@@ -190,7 +190,7 @@ describe('the report of a switch from the global install', () => {
         expect(text).not.toContain(RECOVERY);
         expect(text).toContain('Python dependencies changed');
         expect(text).toContain('AGENTS.md updated');
-        expect(text).toContain('run the skill "lb-setup"');
+        expect(text).toContain('Run the skill "lb-setup"');
     });
 
     it('still reports an interrupted install as a recovery', () => {
