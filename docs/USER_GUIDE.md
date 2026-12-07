@@ -266,6 +266,8 @@ The following MCP servers are configured automatically during `lb-setup`. If a s
 
 All MCP servers are pre-installed into `.venv_lb` during setup — they launch instantly without network downloads at startup.
 
+In Codex, `lb-setup` registers Q&A in the project's `.codex/config.toml`, which Codex loads for trusted projects.
+
 At the end of every run, `lb-setup` reads the agent's MCP config from the shell and checks that each server above is registered (`launchbridge-qa-server` only when indexing-and-qa is installed). If one is missing, for example because Kiro didn't let the agent write `.kiro/settings/mcp.json`, the Setup Summary lists it under **Needs your attention** with the fix.
 
 Both servers run on your machine as your user, over stdio, without a sandbox: they can read and write whatever your account can, and reach the network. LaunchBridge's guard checks `.venv_lb` and the repository's LaunchBridge files before it starts each one, but it doesn't confine them. `launchbridge-qa-server` runs with your AWS credentials, which it needs to call Bedrock. `aws-documentation-mcp-server` fetches public AWS documentation and makes no AWS API call, so the guard starts it without your `AWS_*` environment variables (keys, session token, profile); it can still read files your account can read, such as `~/.aws/`. If you need stronger isolation, run your coding agent in a container or a separate user account.
@@ -361,7 +363,7 @@ Other effects of a re-run:
 | ----------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | Claude Code | `.claude/skills/` | `.mcp.json`                                                                                                                               |
 | Kiro        | `.kiro/skills/`   | `.kiro/settings/mcp.json`                                                                                                                 |
-| Codex       | `.codex/skills/`  | `.codex/config.toml` and the user-level `~/.codex/config.toml`                                                                            |
+| Codex       | `.codex/skills/`  | `.codex/config.toml` for both servers and `~/.codex/config.toml` for AWS Documentation                                                     |
 | Cline       | `.cline/skills/`  | the VS Code extension's `cline_mcp_settings.json` (OS-specific `globalStorage` path) and `~/.cline/data/settings/cline_mcp_settings.json` |
 | Roo Code    | `.roo/skills/`    | `.roo/mcp.json`                                                                                                                           |
 | Pi          | `.agents/skills/` | —                                                                                                                                         |

@@ -6,9 +6,9 @@ lb-setup writes the agent's MCP config with the agent's own file tools, and some
 agents deny those tools their settings folder (Kiro's `.kiro/settings/`), or
 report a write that never happened. This reads every config file lb-setup writes
 for the agent, from outside the agent's tools, and checks that each server the
-MCP template defines for the installed skills is registered there with the
-command and arguments lb-setup builds from the template: the venv's base
-interpreter, the guard in the state directory, and this repository's paths.
+MCP template defines for the installed skills is registered in the appropriate
+file with the command and arguments lb-setup builds from the template. In
+Codex, Q&A must be absent from the global config.
 
 Usage:
     python3 check_mcp_config.py <codebase_abs_path> --agent AGENT
@@ -54,6 +54,7 @@ STATUS_FILE = Path(".lb_workspace") / "setup_status.md"
 CODEBASE_PLACEHOLDER = "/path/to/your/codebase"
 BASE_PYTHON_PLACEHOLDER = "/path/to/launchbridge/base-python"
 GUARD_PLACEHOLDER = "/path/to/launchbridge/lb_guard.py"
+QA_SERVER = "launchbridge-qa-server"
 AGENTS = ("kiro", "claude", "roo", "codex", "cline")
 CLINE_SETTINGS = Path(
     "Code",
@@ -145,8 +146,10 @@ def check_file(
     base_python: str,
     guard: str,
     codebases: list[str],
+    *,
+    codex_global: bool = False,
 ) -> list[str]:
-    """Every server in `expected` that `path` doesn't register as lb-setup builds it."""
+    """Report entries that differ from the registrations required for `path`."""
     toml = path.suffix == ".toml"
     if not path.is_file():
         return [f"{path} does not exist"]
@@ -165,7 +168,14 @@ def check_file(
         return [f"{path} is not valid {'TOML' if toml else 'JSON'}: {exc}"]
 
     problems = []
+    if codex_global and QA_SERVER in servers:
+        problems.append(
+            f"{path} registers {QA_SERVER}. Remove its global entry so Codex "
+            "loads Q&A only from the project config."
+        )
     for name, template_entry in expected.items():
+        if codex_global and name == QA_SERVER:
+            continue
         entry = servers.get(name)
         if not isinstance(entry, dict):
             problems.append(f"{path} does not register {name}")
@@ -221,7 +231,14 @@ def check(root: Path, agent: str) -> tuple[list[str], list[str]]:
     guard = str(lb_guard.repo_state(root.resolve()) / lb_guard.GUARD_COPY)
     codebases = list(dict.fromkeys([str(root), str(root.resolve())]))
     for path in files:
-        problems += check_file(path, expected, base_python, guard, codebases)
+        problems += check_file(
+            path,
+            expected,
+            base_python,
+            guard,
+            codebases,
+            codex_global=agent == "codex" and path == files[1],
+        )
     return problems, list(expected)
 
 
@@ -244,7 +261,7 @@ def main(argv: list[str]) -> int:
             print(f"  - {problem}")
         return 1
     files = ", ".join(str(p) for p in config_files(args.agent, root))
-    print(f"MCP servers registered ({', '.join(servers)}) in {files}.")
+    print(f"MCP server registrations verified ({', '.join(servers)}). Checked {files}.")
     return 0
 
 

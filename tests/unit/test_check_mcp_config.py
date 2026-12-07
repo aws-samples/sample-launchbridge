@@ -183,15 +183,38 @@ def test_cline_needs_both_the_extension_and_the_cli_config(repo):
 
 
 @needs_tomllib
-def test_codex_needs_both_the_project_and_the_global_config(repo):
-    project = repo / ".codex" / "config.toml"
-    user = Path.home() / ".codex" / "config.toml"
+def test_codex_requires_qa_only_in_the_project_config(repo):
+    project, user = cmc.config_files("codex", repo)
+    both_servers = built_servers(repo, "lb_mcp.toml")
+    docs_header = "[mcp_servers.aws-documentation-mcp-server]"
+    docs_only = both_servers[both_servers.index(docs_header) :]
     project.parent.mkdir()
-    project.write_text(built_servers(repo, "lb_mcp.toml"))
+    project.write_text(both_servers)
     assert cmc.check(repo, "codex")[0] == [f"{user} does not exist"]
     user.parent.mkdir(parents=True)
-    user.write_text('model = "x"\n\n' + built_servers(repo, "lb_mcp.toml"))
+    user.write_text('model = "x"\n\n' + docs_only)
     assert cmc.check(repo, "codex")[0] == []
+
+    project.write_text(docs_only)
+    assert cmc.check(repo, "codex")[0] == [
+        f"{project} does not register launchbridge-qa-server"
+    ]
+
+
+@needs_tomllib
+@pytest.mark.parametrize("indexing", ["complete", "not installed"])
+def test_codex_reports_legacy_global_qa(repo, indexing):
+    write_status(repo, indexing)
+    project, user = cmc.config_files("codex", repo)
+    both_servers = built_servers(repo, "lb_mcp.toml")
+    project.parent.mkdir()
+    project.write_text(both_servers)
+    user.parent.mkdir()
+    user.write_text(both_servers.replace("iris_mcp", "code_intel_mcp"))
+
+    problems, _ = cmc.check(repo, "codex")
+    assert len(problems) == 1
+    assert f"{user} registers launchbridge-qa-server" in problems[0]
 
 
 @needs_tomllib
