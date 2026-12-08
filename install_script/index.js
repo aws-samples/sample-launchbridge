@@ -1805,7 +1805,10 @@ async function main() {
     });
     const plannedOrphans = new Map();
     const conflicts = new Map();
-    let overwriteAll = resolvedFlags.yes || methodChanged;
+    const overwriteAll = resolvedFlags.yes || methodChanged;
+    // The person picked "Overwrite all remaining": unlike the implied
+    // overwriteAll above, this also covers folders LaunchBridge didn't install.
+    let overwriteAllChosen = false;
 
     for (const baseTargetPath of skillsDirs) {
         if (!(await checkDirectory(baseTargetPath)).ok) continue;
@@ -1837,6 +1840,7 @@ async function main() {
                     (previouslyInstalled &&
                         (relayoutTargets.has(skillTargetPath) ||
                             isUnrecordedUnfinished(skillTargetPath))),
+                overwriteAllChosen,
                 yes: resolvedFlags.yes,
                 previouslyInstalled,
             });
@@ -1848,7 +1852,7 @@ async function main() {
                       )
                     : decision;
             if (resolution === 'cancel') cancelInstallation();
-            if (resolution === 'overwriteAll') overwriteAll = true;
+            if (resolution === 'overwriteAll') overwriteAllChosen = true;
             conflicts.set(skillTargetPath, { resolution, previouslyInstalled });
         }
     }
