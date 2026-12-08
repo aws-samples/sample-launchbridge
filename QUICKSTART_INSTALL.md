@@ -14,7 +14,7 @@ Before you start, make sure you have:
 - **Git**
 - **Node.js** v22.13 or higher — [nodejs.org](https://nodejs.org/)
 - **Python** 3.12 or higher
-- **AWS CLI v2** with at least one profile configured — [install guide](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html). Prefer a profile scoped to Bedrock inference: the core skills need nothing more. A starting policy is in `skills/lb-setup/templates/bedrock-least-privilege-policy.json`; the optional features that need more are listed in the README's AWS Credentials section.
+- **AWS CLI v2** with at least one profile configured — [install guide](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html). Prefer a profile scoped to Bedrock inference: the core skills need nothing more. A starting policy is in `skills/lb-setup/templates/bedrock-least-privilege-policy.json`; the optional features that need more are listed in [AWS Credentials](docs/INSTALLATION.md#aws-credentials).
 
 ---
 
@@ -26,11 +26,11 @@ Before you start, make sure you have:
 npm install -g github:aws-samples/sample-launchbridge
 ```
 
-This installs the `launchbridge` command. The first time you run `launchbridge` (Step 2), it clones LaunchBridge into `~/.launchbridge`, and every later install and `launchbridge update` uses that one clone. It tracks `main` and doesn't verify release signatures; use the clone below if you need that. If you switch Node versions with nvm, run the command again under the new version. See the README's [Option A](README.md#option-a-install-the-command-with-npm-recommended).
+This installs the `launchbridge` command. The first time you run `launchbridge` (Step 2), it clones LaunchBridge into `~/.launchbridge`, and every later install and `launchbridge update` uses that one clone. It tracks `main` and doesn't verify release signatures; use the clone below if you need that. If you switch Node versions with nvm, run the command again under the new version. See [Option A](docs/INSTALLATION.md#option-a-install-the-command-with-npm-recommended).
 
 ### Alternative: clone the repository (development or signed releases)
 
-To use a specific release, check out its tag after cloning (for example `git checkout v1.3.0`), and verify the tag's signature first, as described in [Verifying a release](README.md#verifying-a-release):
+To use a specific release, check out its tag after cloning (for example `git checkout v1.3.0`), and verify the tag's signature first, as described in [Verifying a release](docs/INSTALLATION.md#verifying-a-release):
 
 ```bash
 git clone https://github.com/aws-samples/sample-launchbridge.git
@@ -42,7 +42,7 @@ npm run setup
 
 `npm run setup` initializes the git submodules, installs the CLI dependencies from the lockfile, and links the `launchbridge` command globally on your machine.
 
-Clone the repository rather than downloading it as a ZIP: updates need the `.git` folder to fetch later releases. On a release tag, move to a newer release by verifying and checking out its tag, then running `launchbridge` again: from any folder, choosing Global, for a global install, or in your target project, choosing Local, for a local one; `launchbridge update` follows a branch and stops on a tag (see [Updating LaunchBridge](README.md#updating-launchbridge)).
+Clone the repository rather than downloading it as a ZIP: updates need the `.git` folder to fetch later releases. On a release tag, move to a newer release by verifying and checking out its tag, then running `launchbridge` again: from any folder, choosing Global, for a global install, or in your target project, choosing Local, for a local one; `launchbridge update` follows a branch and stops on a tag (see [Updating LaunchBridge](docs/INSTALLATION.md#updating-launchbridge)).
 
 ---
 
