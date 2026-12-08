@@ -296,31 +296,15 @@ export async function promptForSkillCategories(
         previousSkillSet.size > 0 &&
         category.skills.every((s) => previousSkillSet.has(s));
 
-    // Step 2: Show category + individual skill list
-    const optionalCategories = categories.filter(
-        (c) => !c.required && !c.hidden
-    );
-    const groupedCategories = optionalCategories.filter((c) => !c.individual);
-    const individualCategories = optionalCategories.filter((c) => c.individual);
-
-    const choices = [
-        new inquirer.Separator('── Grouped Skills ──'),
-        ...groupedCategories.map((c) => ({
+    // Step 2: Show the categories, one section at a time
+    const choices = groupSkillCategories(categories).flatMap((section) => [
+        new inquirer.Separator(`── ${section.title} ──`),
+        ...section.categories.map((c) => ({
             name: `${c.name} — ${chalk.dim(c.description)}`,
             value: c.name,
             checked: wasPreviouslyInstalled(c),
         })),
-        ...(individualCategories.length > 0
-            ? [
-                  new inquirer.Separator('── Individual Skills ──'),
-                  ...individualCategories.map((c) => ({
-                      name: `${c.name} — ${chalk.dim(c.description)}`,
-                      value: c.name,
-                      checked: wasPreviouslyInstalled(c),
-                  })),
-              ]
-            : []),
-    ];
+    ]);
 
     let selectedCategories = [];
 
@@ -341,6 +325,37 @@ export async function promptForSkillCategories(
     }
 
     return resolveSkillsFromCategories(selectedCategories, categories);
+}
+
+/**
+ * Splits the selectable categories into the sections the skill prompt shows,
+ * in order: native grouped skills, native individual skills, then every AI
+ * skill bundle (grouped and single-skill) together. Required and hidden
+ * categories are never shown; empty sections are left out.
+ * @param {import('./skillDiscovery.js').SkillCategory[]} categories
+ * @returns {Array<{ title: string, categories: import('./skillDiscovery.js').SkillCategory[] }>}
+ */
+export function groupSkillCategories(categories) {
+    const optional = categories.filter((c) => !c.required && !c.hidden);
+    const native = optional.filter((c) => !c.ai);
+    const ai = optional.filter((c) => c.ai);
+    return [
+        {
+            title: 'Grouped Skills',
+            categories: native.filter((c) => !c.individual),
+        },
+        {
+            title: 'Individual Skills',
+            categories: native.filter((c) => c.individual),
+        },
+        {
+            title: 'AI Skills (ai-skills library)',
+            categories: [
+                ...ai.filter((c) => !c.individual),
+                ...ai.filter((c) => c.individual),
+            ],
+        },
+    ].filter((section) => section.categories.length > 0);
 }
 
 /**
