@@ -66,3 +66,18 @@ def test_step_g_checks_for_its_script_before_running_it():
     assert "hard stop 8" in step_g
     assert "`launchbridge --scope local`" in step_g
     assert "8. This skill's own scripts are missing (Step G item 2)" in SKILL_MD
+
+
+def test_finalize_checks_the_mcp_config_for_every_agent_the_script_knows():
+    """Step 6 runs check_mcp_config.py with flags it has, and names every agent
+    value it accepts, so a Kiro run whose config write was dropped is warned."""
+    step_6 = SKILL_MD[SKILL_MD.index("### Step 6:") : SKILL_MD.index("## Resuming")]
+    command = re.search(r'check_mcp_config\.py"([^`\n]*)', step_6)
+    assert command, "Step 6 does not run check_mcp_config.py"
+    help_text = run("check_mcp_config.py", "--help").stdout
+    for flag in re.findall(r"--[\w-]+", command.group(1)):
+        assert flag in help_text, flag
+    accepted = re.search(r"--agent \{([^}]*)\}", help_text).group(1).split(",")
+    assert accepted
+    for agent in accepted:
+        assert f"`{agent}` for " in step_6, agent

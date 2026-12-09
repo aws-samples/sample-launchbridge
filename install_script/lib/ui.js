@@ -61,18 +61,81 @@ export function kv(key, value) {
     console.log(`  ${paddedKey} ${chalk.white(value)}`);
 }
 
-// ─── Final banner ─────────────────────────────────────────────────────────────
+// ─── Next-step panel ──────────────────────────────────────────────────────────
 
-export function successBanner(msg) {
-    const width = 76;
-    const inner = ` ${msg} `;
-    const pad = Math.max(0, Math.floor((width - inner.length) / 2));
-    const line = '═'.repeat(width);
-    console.log('\n' + chalk.green(line));
+/**
+ * Splits plain `text` into lines of at most `width` characters at spaces. A
+ * numbered line ("2. Run …") continues under its text, not under the number.
+ * A word longer than `width` gets a line of its own.
+ */
+export function wrapText(text, width) {
+    const indent = ' '.repeat((text.match(/^\d+\. /) || [''])[0].length);
+    const lines = [];
+    let line = '';
+    for (const word of text.split(' ')) {
+        const candidate = line ? `${line} ${word}` : word;
+        if (line && candidate.length > width) {
+            lines.push(line);
+            line = indent + word;
+        } else {
+            line = candidate;
+        }
+    }
+    lines.push(line);
+    return lines;
+}
+
+const BADGE = ' NEXT STEP ';
+
+/**
+ * Prints the step the user has to take next in a box, so it stands out from
+ * the report above it:
+ *
+ *   ╔══════════════════════════════════════════════════════════╗
+ *   ║                                                          ║
+ *   ║   NEXT STEP   Run lb-setup in this project               ║
+ *   ║                                                          ║
+ *   ║  1. Open your agent in this project.                     ║
+ *   ╚══════════════════════════════════════════════════════════╝
+ *
+ * `lines` are plain text, wrapped to the box (an empty string is a blank
+ * line). Every occurrence of `highlight` is shown in bold yellow.
+ */
+export function nextStepPanel(title, lines, { highlight } = {}) {
+    const width = Math.max(40, Math.min(76, process.stdout.columns || 76));
+    const textWidth = width - 5; // two borders, two spaces before, one after
+    const emphasise = (s) =>
+        highlight ? s.split(highlight).join(chalk.bold.yellow(highlight)) : s;
+    const row = (styled, length) =>
+        console.log(
+            chalk.cyan('║') +
+                '  ' +
+                styled +
+                ' '.repeat(Math.max(0, textWidth - length)) +
+                ' ' +
+                chalk.cyan('║')
+        );
+
     spacer();
-    console.log(chalk.green(' '.repeat(pad) + chalk.bold(inner)));
+    console.log(chalk.cyan(`╔${'═'.repeat(width - 2)}╗`));
+    row('', 0);
+    wrapText(title, textWidth - BADGE.length - 2).forEach((part, i) => {
+        const lead =
+            i === 0 ? chalk.bold.black.bgCyan(BADGE) : ' '.repeat(BADGE.length);
+        row(
+            `${lead}  ${chalk.bold(emphasise(part))}`,
+            BADGE.length + 2 + part.length
+        );
+    });
+    row('', 0);
+    for (const line of lines) {
+        for (const part of wrapText(line, textWidth)) {
+            row(emphasise(part), part.length);
+        }
+    }
+    row('', 0);
+    console.log(chalk.cyan(`╚${'═'.repeat(width - 2)}╝`));
     spacer();
-    console.log(chalk.green(line) + '\n');
 }
 
 // ─── Spinner ──────────────────────────────────────────────────────────────────

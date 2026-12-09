@@ -11,6 +11,7 @@ import {
     buildLifecycleReport,
     displayLifecycleReport,
 } from '../../lib/reporter.js';
+import { wrapText } from '../../lib/ui.js';
 
 describe('Reporter Module', () => {
     describe('displaySummary', () => {
@@ -624,6 +625,142 @@ describe('Reporter Module', () => {
                 buildLifecycleReport(nothing, decision).removed,
                 ['testing-framework', 'ai-domain-research']
             );
+        });
+    });
+
+    describe('the lb-setup next step', () => {
+        let consoleOutput;
+        let originalLog;
+        let originalColumns;
+
+        beforeEach(() => {
+            consoleOutput = [];
+            originalLog = console.log;
+            console.log = (...args) => {
+                consoleOutput.push(args.join(' '));
+            };
+            originalColumns = Object.getOwnPropertyDescriptor(
+                process.stdout,
+                'columns'
+            );
+        });
+
+        afterEach(() => {
+            console.log = originalLog;
+            if (originalColumns) {
+                Object.defineProperty(
+                    process.stdout,
+                    'columns',
+                    originalColumns
+                );
+            } else {
+                delete process.stdout.columns;
+            }
+        });
+
+        const report = (scope, extra = {}) => ({
+            scenario: 'fresh_install',
+            scope,
+            installed: ['lb-setup', 'indexing-and-qa'],
+            updated: [],
+            removed: [],
+            unchanged: [],
+            failed: [],
+            warnings: ['a warning printed before the next step'],
+            needsLbSetup: true,
+            resetReasons: [],
+            ...extra,
+        });
+
+        // The rows of the box, from its top border to its bottom border.
+        const panel = () => {
+            const top = consoleOutput.findIndex((l) => l.startsWith('╔'));
+            const bottom = consoleOutput.findIndex((l) => l.startsWith('╚'));
+            assert.ok(top >= 0 && bottom > top, 'prints a box');
+            return consoleOutput.slice(top, bottom + 1);
+        };
+
+        it('ends a global install with a box saying to run lb-setup in each repository', () => {
+            displayLifecycleReport(report('global'));
+            const rows = panel();
+            const text = rows.join('\n');
+            assert.ok(text.includes('NEXT STEP'));
+            assert.ok(text.includes('Run lb-setup in each repository'));
+            assert.ok(text.includes('1. Open your agent in a repository.'));
+            assert.ok(text.includes('2. Run the skill "lb-setup"'));
+            assert.ok(text.includes('installed globally'));
+            const after = consoleOutput.slice(
+                consoleOutput.indexOf(rows.at(-1)) + 1
+            );
+            assert.ok(
+                after.every((l) => l.trim() === ''),
+                'nothing follows the box'
+            );
+            assert.ok(
+                consoleOutput.findIndex((l) => l.includes('a warning')) <
+                    consoleOutput.indexOf(rows[0]),
+                'warnings come before the box'
+            );
+        });
+
+        it('ends a local install with a box saying to run lb-setup in this project', () => {
+            displayLifecycleReport(report('local'));
+            const text = panel().join('\n');
+            assert.ok(text.includes('Run lb-setup in this project'));
+            assert.ok(text.includes('1. Open your agent in this project.'));
+            assert.ok(!text.includes('installed globally'));
+        });
+
+        it('ends an update with the box too, before the closing divider', () => {
+            displayLifecycleReport(
+                report('global', { scenario: 'incremental_update' })
+            );
+            assert.ok(panel().join('\n').includes('NEXT STEP'));
+        });
+
+        it('shows no box when lb-setup has nothing to do', () => {
+            displayLifecycleReport(report('global', { needsLbSetup: false }));
+            assert.ok(!consoleOutput.join('\n').includes('NEXT STEP'));
+        });
+
+        for (const columns of [120, 76, 50, 20]) {
+            it(`keeps every row of the box the same width in ${columns} columns`, () => {
+                Object.defineProperty(process.stdout, 'columns', {
+                    value: columns,
+                    configurable: true,
+                });
+                displayLifecycleReport(report('global'));
+                const rows = panel();
+                const width = Math.max(40, Math.min(76, columns));
+                for (const row of rows) {
+                    assert.strictEqual([...row].length, width, row);
+                }
+                const words = rows.join(' ').replace(/[║╔╗╚╝═]/g, ' ');
+                assert.ok(
+                    words
+                        .replace(/\s+/g, ' ')
+                        .includes('ask the agent to "set up LaunchBridge"'),
+                    'wrapping keeps every word'
+                );
+            });
+        }
+    });
+
+    describe('wrapText', () => {
+        it('wraps at spaces, and continues a numbered line under its text', () => {
+            assert.deepStrictEqual(
+                wrapText('2. Run the skill "lb-setup" now', 20),
+                ['2. Run the skill', '   "lb-setup" now']
+            );
+            assert.deepStrictEqual(wrapText('one two three', 7), [
+                'one two',
+                'three',
+            ]);
+            assert.deepStrictEqual(wrapText('', 10), ['']);
+            assert.deepStrictEqual(wrapText('averyveryverylongword x', 5), [
+                'averyveryverylongword',
+                'x',
+            ]);
         });
     });
 });

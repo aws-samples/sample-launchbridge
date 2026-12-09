@@ -47,4 +47,35 @@ describe('decideExistingSkillPath', () => {
             })
         ).toBe('prompt');
     });
+
+    it('replaces a directory LaunchBridge did not install once the person chose overwrite all', () => {
+        expect(
+            decideExistingSkillPath({
+                overwriteAll: false,
+                overwriteAllChosen: true,
+                previouslyInstalled: false,
+            })
+        ).toBe('overwrite');
+    });
+
+    it('replaces a previously installed skill once the person chose overwrite all', () => {
+        expect(
+            decideExistingSkillPath({
+                overwriteAll: false,
+                overwriteAllChosen: true,
+                previouslyInstalled: true,
+            })
+        ).toBe('overwrite');
+    });
+
+    it('still skips a directory LaunchBridge did not install under --yes', () => {
+        expect(
+            decideExistingSkillPath({
+                overwriteAll: true,
+                overwriteAllChosen: true,
+                yes: true,
+                previouslyInstalled: false,
+            })
+        ).toBe('skip');
+    });
 });

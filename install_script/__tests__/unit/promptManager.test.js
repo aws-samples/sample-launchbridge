@@ -15,6 +15,7 @@ import {
     globalPrecedenceNote,
     promptForConfirmation,
     promptForConflictResolution,
+    groupSkillCategories,
 } from '../../lib/promptManager.js';
 
 // Mock inquirer
@@ -503,5 +504,35 @@ describe('promptForConflictResolution', () => {
         expect(overwriteAllChoice.name).toContain('Overwrite all');
         expect(skipChoice.name).toContain('Skip');
         expect(cancelChoice.name).toContain('Cancel');
+    });
+});
+
+describe('groupSkillCategories', () => {
+    const categories = [
+        { name: 'Setup', skills: ['lb-setup'], required: true },
+        { name: 'AI SDD', skills: ['ai-create', 'ai-plan'], ai: true },
+        { name: 'Evaluation', skills: ['evaluate-predictions'] },
+        { name: 'AI ADR', skills: ['ai-adr'], ai: true, individual: true },
+        { name: 'Q&A', skills: ['indexing-and-qa'], individual: true },
+        { name: 'AI Docs', skills: ['ai-doc', 'ai-doc-site'], ai: true },
+        { name: 'Workflow', skills: ['ai-workflow'], hidden: true },
+    ];
+    const names = (sections) =>
+        sections.map((s) => [s.title, s.categories.map((c) => c.name)]);
+
+    it('lists every AI category together, after the native ones', () => {
+        expect(names(groupSkillCategories(categories))).toEqual([
+            ['Grouped Skills', ['Evaluation']],
+            ['Individual Skills', ['Q&A']],
+            ['AI Skills (ai-skills library)', ['AI SDD', 'AI Docs', 'AI ADR']],
+        ]);
+    });
+
+    it('leaves out empty sections', () => {
+        const nativeOnly = categories.filter((c) => !c.ai);
+        expect(names(groupSkillCategories(nativeOnly))).toEqual([
+            ['Grouped Skills', ['Evaluation']],
+            ['Individual Skills', ['Q&A']],
+        ]);
     });
 });

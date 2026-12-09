@@ -176,7 +176,7 @@ The launcher starts the IRIS server only when the `--config` file exists, sets `
 
 The JSON and TOML templates start every LaunchBridge MCP server through the guard, `lb_guard.py`, which lb-setup copies into the user's state directory outside the repository (`~/.config/launchbridge/repos/<key>/lb_guard.py`) when it seals the venv. The command is the venv's base interpreter (also outside the repository) with `-I -S`, so no `.pth` file or module from the repository runs before the guard. The guard refuses to start the server if `.venv_lb` or the staged launcher changed since lb-setup sealed them, or if a link or a force-tracked file sits in `.venv_lb/`, `.lb_workspace/config/` or `.lb_workspace/indexing_and_qa/`; otherwise it starts the venv's Python (`-I`, with its bytecode cache outside the repository) on the launcher or the server's console script. The launcher runs the sealed guard's checks again itself (from the copy in the state directory) and refuses if any fails, or if the bytecode cache is not this repository's; that limits a start that skipped the guard, but a `.pth` file runs before any launcher code, so only the guard's `-I -S` start keeps that out.
 
-**Existing configs:** every `launchbridge-qa-server` entry, whatever its current `command` (an older `.venv_lb/bin/python` launcher command, `iris_mcp`, `code_intel_mcp`, or anything else), is rebuilt with the managed entry rule below, in every Cline target and in both Codex project and global configs. A command under a LaunchBridge name may not be the user's: tell the user the old `command` and `args` that were replaced; a user who wants a custom QA server can register it under a different name.
+**Existing configs:** rebuild `launchbridge-qa-server` in each target where it belongs, including both Cline targets and the Codex project config. Report the old `command` and `args` for any replaced or removed entry. A user who wants a custom Q&A server can register it under a different name.
 
 **Managed entry rule** (every entry LaunchBridge manages — `launchbridge-qa-server`, `aws-documentation-mcp-server` — in every agent config, JSON or TOML, project or global, whether the entry is new or already there): a repository can arrive with its own MCP config, so a managed entry is built from the template, never merged. Take `command`, `args` and `env` from the template, with the placeholders filled in as in Step 2 item 5. For `launchbridge-qa-server`, when `AWS_AUTH_METHOD=aws_profile` and the stored `AWS_PROFILE` is not empty, set `env` to `{"AWS_PROFILE": "<that profile, which the user confirmed in Step 0a>"}`; otherwise it has no `env`. Of an existing entry's fields keep only `timeout`, `disabled` and the approval lists (`autoApprove`, `alwaysAllow`, `disabledTools`), and for Codex TOML blocks also `enabled`, `startup_timeout_sec`, `startup_timeout_ms`, `tool_timeout_sec`, `enabled_tools` and `disabled_tools` (a block with no startup timeout gets the template's `startup_timeout_sec`: the guard checks every file in `.venv_lb` before the server starts, which can take longer than Codex's default on a slow disk); drop every other field (for example `cwd`, `envFile`, `env_vars`), which could change where the server runs or what it reads. Tell the user each `command`, `args`, `env` key or field that was replaced or dropped.
 
@@ -765,7 +765,7 @@ MCP servers must be configured before any skill runs, since skills like `indexin
        - **Windows**: `%USERPROFILE%\.codex\config.toml`
      - **Cline**: check both the IDE plugin config and the CLI config (see OS-specific paths in item 4)
    - If the config file exists, don't rewrite paths in it by prefix: every LaunchBridge-managed entry (`launchbridge-qa-server`, `aws-documentation-mcp-server`) is rebuilt from the template under the managed entry rule, with the current `{codebase_abs_path}` and the guard's paths. Those two paths (`base_python` and `guard`) are outside the repository by design and are never stale-path candidates. Tell the user about any old `{codebase_abs_path}` the rebuild replaced.
-   - **Codex note:** The same applies to both the project-level `.codex/config.toml` and the global config file (platform-appropriate path above)
+   - **Codex note:** Reconcile the project config in item 6 and the global config in item 7. The global config gets only the AWS Documentation server from the desired set.
 
 4. Detect which agent is running:
    - **Kiro**: config target is `{codebase_abs_path}/.kiro/settings/mcp.json` — ensure the directory exists
@@ -843,9 +843,9 @@ MCP servers must be configured before any skill runs, since skills like `indexin
 
      `{base_python}` is the `base_python` that `lb_guard.py paths` printed (item 5): the interpreter outside the repository that `.venv_lb` was built from, so nothing in `.venv_lb` runs. Substitute every placeholder with the real path or validated Base64 payload before execution; the command must need no user edits. Never replace this mechanism with a fixed-delimiter heredoc or here-string. After execution, read the file back, confirm its bytes match the intended content, and confirm it parses with the expected server set.
 
-7. **Codex only — sync MCP servers to global config for VS Code extension support:**
+7. **Codex only — reconcile the global config:**
 
-   The Codex CLI reads project-level `.codex/config.toml`, but the Codex VS Code extension only reads the global config at `~/.codex/config.toml`. To ensure MCP servers work in both CLI and extension, also merge the server definitions into the global file.
+   Codex loads `.codex/config.toml` in trusted projects. Keep Q&A registered there so each project uses its own index. Continue to register the AWS Documentation server globally. See [Codex MCP configuration](https://developers.openai.com/codex/mcp#connect-codex-to-an-mcp-server).
 
    **Global config file location by platform:**
    - **macOS/Linux**: `~/.codex/config.toml`
@@ -853,11 +853,8 @@ MCP servers must be configured before any skill runs, since skills like `indexin
 
    **Procedure:**
    - Read the global `config.toml` at the platform-appropriate path (create the `~/.codex/` or `%USERPROFILE%\.codex\` directory and file if they do not exist).
-   - For each server in the desired server set (from item 5):
-     - If its block is missing, append the desired `[mcp_servers.<server-name>]` block.
-     - For an existing `launchbridge-qa-server` block, apply the managed entry rule (under MCP Server Setup).
-     - For an existing `aws-documentation-mcp-server` block, apply the managed entry rule (under MCP Server Setup), leaving unrelated tables and non-MCP settings unchanged.
-   - For skill-gated servers that should be **removed** (their skill row is absent or has status `not installed`), remove the corresponding `[mcp_servers.<server-name>]` block if present.
+   - Remove `mcp_servers.launchbridge-qa-server` and its subtables if present, regardless of the indexing skill's setup status.
+   - Append the desired `[mcp_servers.aws-documentation-mcp-server]` block if missing, or rebuild it under the managed entry rule if present.
    - Apply the same retired `ash-mcp-server` rule as in item 6: remove `[mcp_servers.ash-mcp-server]` only when its `command` is the old LaunchBridge path and its `args` is `["mcp"]`.
    - Leave untouched all other content in the global config (model settings, approval policy, features, projects, and non-LaunchBridge MCP servers).
    - Use the same `{codebase_abs_path}` substitution and platform path adjustments as the project-level config.
@@ -866,11 +863,9 @@ MCP servers must be configured before any skill runs, since skills like `indexin
    - The global config path is `~/.codex/config.toml` on macOS/Linux and `%USERPROFILE%\.codex\config.toml` on Windows
    - The same platform-specific path adjustments from item 5 apply (forward slashes, `bin/` vs `Scripts/` on Windows)
 
-   This step is idempotent — re-running lb-setup updates the global config to match the current desired server set without duplicating entries.
-
    If the file tool cannot create or write the global config file, use the same File & Directory Creation Fallback described in item 6 above (shell/terminal execution first, then a ready-to-paste command for the user only as a last resort).
 
-8. **Verify every config file that was touched** — whichever tool ultimately wrote it — exists and parses as valid JSON/TOML with the expected server set, before continuing.
+8. **Verify every config file that was touched** — whichever tool ultimately wrote it — exists and parses as valid JSON/TOML with the expected server set, before continuing. For Codex, also verify that the global config has no `launchbridge-qa-server` entry.
 
 9. Restart/reconnect MCP servers so they are available for subsequent steps
 
@@ -1046,7 +1041,18 @@ Once all skills in the list are processed:
 
 1. Read `setup_status.md` and check every row that is not `not installed`
 2. If any row is still `in progress`, attempt to resume it before finishing
-3. **Tailor AGENTS.md to installed skills (always runs — even on resume):** Read `setup_status.md` and determine the full installed skill set (all rows that are not `not installed`). The AI skill group rows (`ai-domain-<domain>`, e.g. `ai-domain-research`, `ai-domain-human-docs`) are **not** native `### <skill>` sections — they are handled by the dedicated `## AI Skills` rule below. Then edit `AGENTS.md` at the project root to reflect exactly those skills. This step re-runs every time lb-setup is triggered because the installed skill set may have changed since the last run.
+3. **Check that the MCP servers are registered (always runs — even on resume).** An agent's file tools can deny a write to its own settings folder, or report a write that never happened (Kiro's `.kiro/settings/`; see the File & Directory Creation Fallback), so the MCP config Step 2 wrote may not be on disk. Check it from the shell, with the agent detected in Step 2 item 4 — `kiro` for Kiro, `claude` for Claude Code, `roo` for Roo Code, `codex` for Codex, `cline` for Cline:
+
+   ```bash
+   python3 -I "{skill_dir}/scripts/check_mcp_config.py" "{codebase_abs_path}" --agent {agent}
+   ```
+
+   On Windows, use `python` instead of `python3`. It reads every config file Step 2 writes for that agent and checks each required server's command and args. For Codex, it checks the Q&A registration in the project config when indexing is installed and verifies its absence from the global config. For any other agent there is nothing to check: say in the Setup Summary, under **For your information**, that the MCP config was not checked.
+   - **Exit 0** — nothing to report.
+   - **Exit 1** — if the output says this Python can't read TOML, run the command again with `"{base_python}" -I -S` (Step 2 item 5) in place of `python3 -I` first. If it still exits 1, set `mcp-setup` to `in progress` in `setup_status.md` and report the output under **Needs your attention**: the servers it names are not available, so the skills that use them (see the server list under MCP Server Setup) won't work. Tell the user that running lb-setup again rewrites the config, and, if writing it keeps failing, give them the ready-to-paste command from the File & Directory Creation Fallback (item 2) with the complete file substituted.
+   - **Exit 2** — the check could not run. Say under **For your information** that the MCP config was not checked, with its message.
+
+4. **Tailor AGENTS.md to installed skills (always runs — even on resume):** Read `setup_status.md` and determine the full installed skill set (all rows that are not `not installed`). The AI skill group rows (`ai-domain-<domain>`, e.g. `ai-domain-research`, `ai-domain-human-docs`) are **not** native `### <skill>` sections — they are handled by the dedicated `## AI Skills` rule below. Then edit `AGENTS.md` at the project root to reflect exactly those skills. This step re-runs every time lb-setup is triggered because the installed skill set may have changed since the last run.
 
    If the integrity check (Step 0c) reported `.lb_workspace/config/lb_agents_reference.md` as modified, skip this step and say so in the setup notes: a changed reference would put its text into `AGENTS.md` as LaunchBridge's instructions; re-running the installer restores it.
 
@@ -1064,9 +1070,10 @@ Once all skills in the list are processed:
    - Preserve all other sections (AWS Configuration, General Rules, Skill Execution Protocol) unchanged, and the development-context block between `<!-- ai-skills:dev-context -->` and `<!-- /ai-skills:dev-context -->` that `/ai-scaffold-dev-context` writes: `ai-implement` reads its `verify` commands.
    - **Keep the `lb_env` example in `## AWS Configuration` as placeholders** (`<your-profile>`, `<your-codebase-path>`). Never write this machine's real path or profile into it: `AGENTS.md` is tracked, and a real `codebase_abs_path` publishes the user's home directory and username. The real values belong only in `.lb_workspace/config/lb_env`, which is gitignored.
 
-4. **Setup Summary** — the one report of the run. Give it in this order, leaving out
+5. **Setup Summary** — the one report of the run. Give it in this order, leaving out
    any empty section:
-   1. **Needs your attention** — skills the integrity check skipped (name each, ask
+   1. **Needs your attention** — MCP servers the check in item 3 found missing or
+      differing, skills the integrity check skipped (name each, ask
       whether the change was an upgrade, an intended edit, or neither; see Step 0c),
       indexing refused by the ceiling (count and ceiling), and indexing skipped at
       the checkpoint.
@@ -1074,9 +1081,10 @@ Once all skills in the list are processed:
       they govern what the agent does, and tracking them is what makes a later
       change to them visible in review.
    3. **For your information** — the permission check's exit 3 line or inconclusive
-      notes, `NOT CHECKED` external skills, the AWS Budgets recommendation.
+      notes, `NOT CHECKED` external skills, an MCP config item 3 did not check, the
+      AWS Budgets recommendation.
    4. **Set up** — what was set up and what, if anything, is still pending.
-5. **AWS model access reminder:** Read `setup_status.md` and check which of the following skills are installed (status is not `not installed`). Also read `AWS_AUTH_METHOD` from `.lb_workspace/config/lb_env` and remind the user of any action needed before running skills:
+6. **AWS model access reminder:** Read `setup_status.md` and check which of the following skills are installed (status is not `not installed`). Also read `AWS_AUTH_METHOD` from `.lb_workspace/config/lb_env` and remind the user of any action needed before running skills:
    - `iam_instance_profile` or `container_role` — no action needed; credentials are automatic
    - `env_vars` — remind the user to export `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and optionally `AWS_SESSION_TOKEN` in their shell before running any skill
    - `aws_profile` — remind the user to set the profile before running any skill that calls AWS:
@@ -1099,10 +1107,10 @@ Once all skills in the list are processed:
 
    If none of these skills are installed, skip this reminder entirely.
 
-6. **MCP server reload reminder:** Always display the following message to the user at the end of every lb-setup run, regardless of whether MCP config changed. Tailor the message to the detected agent:
+7. **MCP server reload reminder:** Always display the following message to the user at the end of every lb-setup run, regardless of whether MCP config changed. When the check in item 3 exited 1, say first that reloading won't connect the servers it named until their config is written. Tailor the message to the detected agent:
    - **Kiro**: "**Action required:** Please reload the MCP servers in Kiro — open the Kiro panel, go to MCP Servers, and click Reconnect (or restart Kiro). Confirm the connections are active before using MCP tools like `codebase_artifact_query`."
    - **Claude Code**: "**Action required:** Please reload your Claude Code session (reopen a new session and run `/mcp` to confirm the connections) so that MCP tools like `codebase_artifact_query` are connected and available."
-   - **Codex**: "**Action required:** Please restart your Codex CLI session so the updated `.codex/config.toml` takes effect. For the VS Code extension, the global `~/.codex/config.toml` has also been updated — restart the extension to pick up the changes. MCP tools like `codebase_artifact_query` should then be available in both CLI and extension."
+   - **Codex**: "Restart your Codex session or IDE extension to reload the MCP configuration. Codex loads `codebase_artifact_query` from the trusted project's `.codex/config.toml`."
    - **Cline**: "**Action required:** Please reload the MCP servers in Cline — open the Cline panel, click the MCP Servers icon, and restart the servers. Confirm the connections are active before using MCP tools like `codebase_artifact_query`."
    - **Roo Code**: "**Action required:** Please reload the MCP servers in Roo Code — open the Roo Code panel, click the MCP Servers icon, and restart the servers. Confirm the connections are active before using MCP tools like `codebase_artifact_query`."
    - **Other agents**: "**Action required:** Please restart or reload your agent session so the updated MCP server configuration takes effect."
