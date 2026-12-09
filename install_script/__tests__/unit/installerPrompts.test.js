@@ -238,6 +238,40 @@ describe.skipIf(!hasGit || process.platform === 'win32')(
             fs.lstatSync(dir).isSymbolicLink() &&
             fs.realpathSync(dir) === fs.realpathSync(source(name));
 
+        describe('a prompt that is not answered', () => {
+            it('ends the run with exit 130 on Ctrl-C, installing nothing', async () => {
+                const { status, output } = await answering(
+                    [],
+                    [
+                        {
+                            prompt: 'Select the agents to install skills for:',
+                            keys: '\u0003',
+                        },
+                    ]
+                );
+
+                expect(status, output).toBe(130);
+                expect(output).toContain('Installation cancelled.');
+                expect(fs.existsSync(globalSkill('lb-setup'))).toBe(false);
+            }, 60000);
+
+            it('stops with a clear error when input is closed', () => {
+                const result = spawnSync(process.execPath, [INSTALLER], {
+                    cwd,
+                    encoding: 'utf-8',
+                    env,
+                    input: '',
+                });
+                const output = result.stdout + result.stderr;
+
+                expect(result.status, output).toBe(1);
+                expect(output).toContain(
+                    'No input for the prompt "Select the agents to install skills for:"'
+                );
+                expect(output).toContain('pass --yes with --scope');
+            }, 60000);
+        });
+
         describe('a recorded skill folder laid out another way than this run installs it', () => {
             const SKILLS = 'lb-setup,testing-framework';
             const globalArgs = (method = 'symlink', skills = SKILLS) => [

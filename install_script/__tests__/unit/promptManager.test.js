@@ -1,121 +1,139 @@
 // Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 // SPDX-License-Identifier: MIT-0
 /**
- * Unit tests for promptManager module
+ * Unit tests for promptManager module. The @clack/prompts prompt functions
+ * are mocked; its symbols and isCancel are the real ones.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import inquirer from 'inquirer';
+import {
+    select,
+    multiselect,
+    groupMultiselect,
+    confirm,
+    CANCEL_SYMBOL,
+} from '@clack/prompts';
 import {
     promptForAgents,
     defaultScope,
     promptForScope,
+    promptForMethod,
+    promptForSkillCategories,
     resolveScope,
     scopeRequiredReason,
     globalPrecedenceNote,
     promptForConfirmation,
+    promptForUpdateConfirmation,
     promptForConflictResolution,
+    promptForOrphanResolution,
     groupSkillCategories,
+    PromptCancelledError,
 } from '../../lib/promptManager.js';
 
-// Mock inquirer
-vi.mock('inquirer');
+vi.mock('@clack/prompts', async (importOriginal) => ({
+    ...(await importOriginal()),
+    select: vi.fn(),
+    multiselect: vi.fn(),
+    groupMultiselect: vi.fn(),
+    confirm: vi.fn(),
+}));
+
+/** The options the prompt was called with. */
+const optionsOf = (prompt, call = 0) => prompt.mock.calls[call][0];
+/** Everything printed with console.log, joined. */
+const printed = () => console.log.mock.calls.flat().join('\n');
+
+beforeEach(() => {
+    vi.resetAllMocks();
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+});
+
+afterEach(() => {
+    vi.restoreAllMocks();
+});
 
 describe('promptForScope', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-        vi.spyOn(console, 'log').mockImplementation(() => {});
-    });
-
-    afterEach(() => {
-        vi.restoreAllMocks();
-    });
-
     it('defaults to Global and lists it first', async () => {
-        inquirer.prompt.mockResolvedValueOnce({ scope: 'global' });
+        select.mockResolvedValueOnce('global');
 
         const result = await promptForScope(['claude']);
 
         expect(result).toBe('global');
-        const config = inquirer.prompt.mock.calls[0][0][0];
-        expect(config.type).toBe('select');
-        expect(config.default).toBe('global');
-        expect(config.choices.map((c) => c.value)).toEqual(['global', 'local']);
+        const config = optionsOf(select);
+        expect(config.initialValue).toBe('global');
+        expect(config.options.map((o) => o.value)).toEqual(['global', 'local']);
     });
 
     it('shows every selected agent’s folder for each scope', async () => {
-        inquirer.prompt.mockResolvedValueOnce({ scope: 'local' });
+        select.mockResolvedValueOnce('local');
 
         expect(await promptForScope(['claude', 'codex', 'kiro'])).toBe('local');
 
-        const [globalChoice, localChoice] =
-            inquirer.prompt.mock.calls[0][0][0].choices;
-        expect(globalChoice.name).toContain(
+        const [globalOption, localOption] = optionsOf(select).options;
+        expect(globalOption.hint).toContain(
             '~/.claude/skills, ~/.agents/skills, ~/.kiro/skills'
         );
-        expect(localChoice.name).toContain(
+        expect(localOption.hint).toContain(
             './.claude/skills, ./.codex/skills, ./.kiro/skills'
         );
     });
 
     it('names a folder agents share once', async () => {
-        inquirer.prompt.mockResolvedValueOnce({ scope: 'global' });
+        select.mockResolvedValueOnce('global');
 
         await promptForScope(['codex', 'pi', 'other']);
 
-        const [globalChoice, localChoice] =
-            inquirer.prompt.mock.calls[0][0][0].choices;
-        expect(globalChoice.name.match(/~\/\.agents\/skills/g)).toHaveLength(1);
-        expect(localChoice.name).toContain('./.codex/skills, ./.agents/skills');
-        expect(localChoice.name.match(/\.agents\/skills/g)).toHaveLength(1);
+        const [globalOption, localOption] = optionsOf(select).options;
+        expect(globalOption.hint.match(/~\/\.agents\/skills/g)).toHaveLength(1);
+        expect(localOption.hint).toContain('./.codex/skills, ./.agents/skills');
+        expect(localOption.hint.match(/\.agents\/skills/g)).toHaveLength(1);
     });
 
     it('shows Claude Code’s folders when no agent is given', async () => {
-        inquirer.prompt.mockResolvedValueOnce({ scope: 'global' });
+        select.mockResolvedValueOnce('global');
 
         await promptForScope();
 
-        const [globalChoice] = inquirer.prompt.mock.calls[0][0][0].choices;
-        expect(globalChoice.name).toContain('~/.claude/skills');
+        const [globalOption] = optionsOf(select).options;
+        expect(globalOption.hint).toContain('~/.claude/skills');
     });
 
     it('says when this folder or the home folder already has an install', async () => {
-        inquirer.prompt.mockResolvedValueOnce({ scope: 'global' });
+        select.mockResolvedValueOnce('global');
 
         await promptForScope(['kiro'], {
             localInstall: true,
             globalInstall: true,
         });
 
-        const printed = console.log.mock.calls.flat().join('\n');
-        expect(printed).toContain('local LaunchBridge install');
-        expect(printed).toContain('global LaunchBridge install');
+        expect(printed()).toContain('local LaunchBridge install');
+        expect(printed()).toContain('global LaunchBridge install');
     });
 
     it('defaults to Local in a folder with a local install, and says so', async () => {
-        inquirer.prompt.mockResolvedValueOnce({ scope: 'local' });
+        select.mockResolvedValueOnce('local');
 
         await promptForScope(['claude'], {
             localInstall: true,
             globalInstall: true,
         });
 
-        const config = inquirer.prompt.mock.calls[0][0][0];
-        expect(config.default).toBe('local');
-        expect(config.choices[0].name).not.toContain('Recommended');
-        expect(console.log.mock.calls.flat().join('\n')).toContain(
+        const config = optionsOf(select);
+        expect(config.initialValue).toBe('local');
+        expect(config.options[0].label).not.toContain('Recommended');
+        expect(printed()).toContain(
             'This folder already has a local LaunchBridge install, so Local is the default.'
         );
     });
 
     it('defaults to Global, recommended, when only a global install exists', async () => {
-        inquirer.prompt.mockResolvedValueOnce({ scope: 'global' });
+        select.mockResolvedValueOnce('global');
 
         await promptForScope(['claude'], { globalInstall: true });
 
-        const config = inquirer.prompt.mock.calls[0][0][0];
-        expect(config.default).toBe('global');
-        expect(config.choices[0].name).toContain('(Recommended)');
+        const config = optionsOf(select);
+        expect(config.initialValue).toBe('global');
+        expect(config.options[0].label).toContain('(Recommended)');
     });
 });
 
@@ -209,301 +227,300 @@ describe('resolveScope', () => {
 });
 
 describe('promptForAgents', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
+    it('returns the selected agent', async () => {
+        multiselect.mockResolvedValueOnce(['kiro']);
+
+        expect(await promptForAgents()).toEqual(['kiro']);
+        expect(multiselect).toHaveBeenCalledTimes(1);
     });
 
-    afterEach(() => {
-        vi.restoreAllMocks();
+    it('returns the agents in the order they are listed, not the order they were checked', async () => {
+        multiselect.mockResolvedValueOnce(['kiro', 'claude']);
+
+        expect(await promptForAgents()).toEqual(['claude', 'kiro']);
     });
 
-    it('should return selected agents when user selects Kiro', async () => {
-        inquirer.prompt.mockResolvedValueOnce({ agents: ['kiro'] });
-
-        const result = await promptForAgents();
-
-        expect(result).toEqual(['kiro']);
-        expect(inquirer.prompt).toHaveBeenCalledTimes(1);
-    });
-
-    it('should return selected agents when user selects Claude Code', async () => {
-        inquirer.prompt.mockResolvedValueOnce({ agents: ['claude'] });
-
-        const result = await promptForAgents();
-
-        expect(result).toEqual(['claude']);
-        expect(inquirer.prompt).toHaveBeenCalledTimes(1);
-    });
-
-    it('should return both agents when user selects both', async () => {
-        inquirer.prompt.mockResolvedValueOnce({ agents: ['kiro', 'claude'] });
-
-        const result = await promptForAgents();
-
-        expect(result).toEqual(['kiro', 'claude']);
-        expect(inquirer.prompt).toHaveBeenCalledTimes(1);
-    });
-
-    it('should re-prompt until at least one agent is selected', async () => {
-        inquirer.prompt
-            .mockResolvedValueOnce({ agents: [] })
-            .mockResolvedValueOnce({ agents: ['kiro'] });
-
-        const result = await promptForAgents();
-
-        expect(result).toEqual(['kiro']);
-        expect(inquirer.prompt).toHaveBeenCalledTimes(2);
-    });
-
-    it('should use checkbox type for multi-select', async () => {
-        inquirer.prompt.mockResolvedValueOnce({ agents: ['kiro'] });
+    it('requires at least one agent', async () => {
+        multiselect.mockResolvedValueOnce(['kiro']);
 
         await promptForAgents();
 
-        expect(inquirer.prompt).toHaveBeenCalledWith([
-            expect.objectContaining({
-                type: 'checkbox',
-                name: 'agents',
-                choices: expect.arrayContaining([
-                    expect.objectContaining({ name: 'Kiro', value: 'kiro' }),
-                    expect.objectContaining({
-                        name: 'Claude Code',
-                        value: 'claude',
-                    }),
-                ]),
-            }),
-        ]);
+        expect(optionsOf(multiselect).required).toBe(true);
     });
 
-    it('should pre-check agents from manifest when provided', async () => {
-        inquirer.prompt.mockResolvedValueOnce({ agents: ['kiro'] });
+    it('lists every agent by its display name', async () => {
+        multiselect.mockResolvedValueOnce(['kiro']);
+
+        await promptForAgents();
+
+        expect(optionsOf(multiselect).options).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({ label: 'Kiro', value: 'kiro' }),
+                expect.objectContaining({
+                    label: 'Claude Code',
+                    value: 'claude',
+                }),
+            ])
+        );
+    });
+
+    it('pre-checks agents from the manifest', async () => {
+        multiselect.mockResolvedValueOnce(['kiro']);
 
         await promptForAgents(['kiro']);
 
-        const promptConfig = inquirer.prompt.mock.calls[0][0][0];
-        const kiroChoice = promptConfig.choices.find((c) => c.value === 'kiro');
-        expect(kiroChoice.checked).toBe(true);
+        expect(optionsOf(multiselect).initialValues).toEqual(['kiro']);
     });
 
     it('names the install the pre-checked agents come from', async () => {
-        const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-        inquirer.prompt
-            .mockResolvedValueOnce({ agents: ['kiro'] })
-            .mockResolvedValueOnce({ agents: ['codex'] });
+        multiselect
+            .mockResolvedValueOnce(['kiro'])
+            .mockResolvedValueOnce(['codex']);
 
         await promptForAgents(['kiro', 'claude'], { from: 'local' });
         await promptForAgents(['codex'], { from: 'global' });
 
-        const printed = log.mock.calls.flat().join('\n');
-        expect(printed).toContain(
+        expect(printed()).toContain(
             "From this folder's local install: kiro, claude (pre-selected)"
         );
-        expect(printed).toContain(
+        expect(printed()).toContain(
             'From the global install: codex (pre-selected)'
         );
     });
 });
 
+describe('promptForMethod', () => {
+    it('lists Symlink first, as the recommended default', async () => {
+        select.mockResolvedValueOnce('symlink');
+
+        expect(await promptForMethod()).toBe('symlink');
+
+        const config = optionsOf(select);
+        expect(config.initialValue).toBeUndefined();
+        expect(config.options.map((o) => o.value)).toEqual(['symlink', 'copy']);
+        expect(config.options[0].label).toContain('(Recommended)');
+        expect(config.options[1].label).not.toContain('Recommended');
+    });
+});
+
+describe('promptForSkillCategories', () => {
+    const categories = [
+        { name: 'Setup', skills: ['lb-setup'], required: true },
+        { name: 'Evaluation', skills: ['evaluate-predictions'] },
+        { name: 'Q&A', skills: ['indexing-and-qa'], individual: true },
+        {
+            name: 'Guardrails',
+            description: 'Coding standards',
+            skills: ['code-guardrails'],
+            individual: true,
+        },
+        { name: 'AI ADR', skills: ['ai-adr'], ai: true, individual: true },
+    ];
+
+    it('installs every skill without showing the list when all is chosen', async () => {
+        select.mockResolvedValueOnce('all');
+
+        const skills = await promptForSkillCategories(null, categories);
+
+        expect(skills).toEqual(
+            expect.arrayContaining([
+                'lb-setup',
+                'evaluate-predictions',
+                'indexing-and-qa',
+                'code-guardrails',
+                'ai-adr',
+            ])
+        );
+        expect(groupMultiselect).not.toHaveBeenCalled();
+        expect(printed()).toContain('Always installed: lb-setup');
+    });
+
+    it('shows the categories in sections whose headers cannot be selected', async () => {
+        select.mockResolvedValueOnce('select');
+        groupMultiselect.mockResolvedValueOnce(['Q&A']);
+
+        await promptForSkillCategories(null, categories);
+
+        const config = optionsOf(groupMultiselect);
+        expect(Object.keys(config.options)).toEqual([
+            'Grouped Skills',
+            'Individual Skills',
+            'AI Skills (ai-skills library)',
+        ]);
+        expect(config.options['Individual Skills']).toEqual([
+            { value: 'Q&A', label: 'Q&A', hint: undefined },
+            {
+                value: 'Guardrails',
+                label: 'Guardrails',
+                hint: 'Coding standards',
+            },
+        ]);
+        expect(config.selectableGroups).toBe(false);
+        expect(config.required).toBe(true);
+    });
+
+    it('pre-checks categories whose skills were all installed before', async () => {
+        select.mockResolvedValueOnce('select');
+        groupMultiselect.mockResolvedValueOnce(['Q&A']);
+
+        await promptForSkillCategories(
+            ['indexing-and-qa', 'ai-adr'],
+            categories
+        );
+
+        expect(optionsOf(groupMultiselect).initialValues).toEqual([
+            'Q&A',
+            'AI ADR',
+        ]);
+    });
+
+    it('returns the required skills and the chosen ones', async () => {
+        select.mockResolvedValueOnce('select');
+        groupMultiselect.mockResolvedValueOnce(['AI ADR', 'Q&A']);
+
+        const skills = await promptForSkillCategories(null, categories);
+
+        expect(skills).toEqual(
+            expect.arrayContaining(['lb-setup', 'indexing-and-qa', 'ai-adr'])
+        );
+        expect(skills).not.toContain('evaluate-predictions');
+    });
+});
+
 describe('promptForConfirmation', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-        vi.spyOn(console, 'log').mockImplementation(() => {});
+    it('returns true when the user confirms', async () => {
+        confirm.mockResolvedValueOnce(true);
+
+        expect(await promptForConfirmation('Test summary')).toBe(true);
+        expect(confirm).toHaveBeenCalledTimes(1);
     });
 
-    afterEach(() => {
-        vi.restoreAllMocks();
+    it('returns false when the user declines', async () => {
+        confirm.mockResolvedValueOnce(false);
+
+        expect(await promptForConfirmation('Test summary')).toBe(false);
     });
 
-    it('should return true when user confirms', async () => {
-        inquirer.prompt.mockResolvedValueOnce({ confirmed: true });
-
-        const result = await promptForConfirmation('Test summary');
-
-        expect(result).toBe(true);
-        expect(inquirer.prompt).toHaveBeenCalledTimes(1);
-    });
-
-    it('should return false when user cancels', async () => {
-        inquirer.prompt.mockResolvedValueOnce({ confirmed: false });
-
-        const result = await promptForConfirmation('Test summary');
-
-        expect(result).toBe(false);
-        expect(inquirer.prompt).toHaveBeenCalledTimes(1);
-    });
-
-    it('should not print the summary (summary is printed by reporter before this is called)', async () => {
-        inquirer.prompt.mockResolvedValueOnce({ confirmed: true });
+    it('does not print the summary (the reporter prints it before this is called)', async () => {
+        confirm.mockResolvedValueOnce(true);
 
         await promptForConfirmation('Test summary');
 
         expect(console.log).not.toHaveBeenCalled();
     });
 
-    it('should use confirm type for yes/no prompt', async () => {
-        inquirer.prompt.mockResolvedValueOnce({ confirmed: true });
+    it('asks about proceeding, defaulting to yes', async () => {
+        confirm.mockResolvedValueOnce(true);
 
         await promptForConfirmation('Test summary');
 
-        expect(inquirer.prompt).toHaveBeenCalledWith([
-            expect.objectContaining({
-                type: 'confirm',
-                name: 'confirmed',
-            }),
-        ]);
+        const config = optionsOf(confirm);
+        expect(config.message).toContain('Proceed');
+        expect(config.initialValue).toBe(true);
     });
+});
 
-    it('should default to true (yes) for convenience', async () => {
-        inquirer.prompt.mockResolvedValueOnce({ confirmed: true });
+describe('promptForUpdateConfirmation', () => {
+    it('defaults to no', async () => {
+        confirm.mockResolvedValueOnce(false);
 
-        await promptForConfirmation('Test summary');
-
-        expect(inquirer.prompt).toHaveBeenCalledWith([
-            expect.objectContaining({
-                default: true,
-            }),
-        ]);
-    });
-
-    it('should ask about proceeding with installation', async () => {
-        inquirer.prompt.mockResolvedValueOnce({ confirmed: true });
-
-        await promptForConfirmation('Test summary');
-
-        const promptConfig = inquirer.prompt.mock.calls[0][0][0];
-        expect(promptConfig.message).toContain('Proceed');
+        expect(await promptForUpdateConfirmation()).toBe(false);
+        expect(optionsOf(confirm).initialValue).toBe(false);
     });
 });
 
 describe('promptForConflictResolution', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-        vi.spyOn(console, 'log').mockImplementation(() => {});
-    });
+    for (const resolution of ['overwrite', 'overwriteAll', 'skip', 'cancel']) {
+        it(`returns ${resolution} when it is chosen`, async () => {
+            select.mockResolvedValueOnce(resolution);
 
-    afterEach(() => {
-        vi.restoreAllMocks();
-    });
-
-    it('should return overwrite when user selects overwrite', async () => {
-        inquirer.prompt.mockResolvedValueOnce({ resolution: 'overwrite' });
-
-        const result = await promptForConflictResolution('test-skill');
-
-        expect(result).toBe('overwrite');
-        expect(inquirer.prompt).toHaveBeenCalledTimes(1);
-    });
-
-    it('should return skip when user selects skip', async () => {
-        inquirer.prompt.mockResolvedValueOnce({ resolution: 'skip' });
-
-        const result = await promptForConflictResolution('test-skill');
-
-        expect(result).toBe('skip');
-        expect(inquirer.prompt).toHaveBeenCalledTimes(1);
-    });
-
-    it('should return cancel when user selects cancel', async () => {
-        inquirer.prompt.mockResolvedValueOnce({ resolution: 'cancel' });
-
-        const result = await promptForConflictResolution('test-skill');
-
-        expect(result).toBe('cancel');
-        expect(inquirer.prompt).toHaveBeenCalledTimes(1);
-    });
-
-    it('should return overwriteAll when user selects overwrite all', async () => {
-        inquirer.prompt.mockResolvedValueOnce({ resolution: 'overwriteAll' });
-
-        const result = await promptForConflictResolution('test-skill');
-
-        expect(result).toBe('overwriteAll');
-        expect(inquirer.prompt).toHaveBeenCalledTimes(1);
-    });
-
-    it('should display conflict message with skill name', async () => {
-        inquirer.prompt.mockResolvedValueOnce({ resolution: 'skip' });
-
-        await promptForConflictResolution('my-awesome-skill');
-
-        expect(console.log).toHaveBeenCalledWith(
-            expect.stringContaining('my-awesome-skill')
-        );
-    });
+            expect(await promptForConflictResolution('test-skill')).toBe(
+                resolution
+            );
+            expect(select).toHaveBeenCalledTimes(1);
+        });
+    }
 
     it('names the existing folder, so a run for several agents says which one', async () => {
-        inquirer.prompt.mockResolvedValueOnce({ resolution: 'skip' });
+        select.mockResolvedValueOnce('skip');
 
         await promptForConflictResolution(
             'lb-setup',
             '/home/me/.claude/skills/lb-setup'
         );
 
-        expect(console.log).toHaveBeenCalledWith(
-            expect.stringContaining(
-                '"lb-setup" already exists at /home/me/.claude/skills/lb-setup.'
-            )
+        expect(printed()).toContain(
+            '"lb-setup" already exists at /home/me/.claude/skills/lb-setup.'
         );
     });
 
-    it('should use select type for single selection', async () => {
-        inquirer.prompt.mockResolvedValueOnce({ resolution: 'overwrite' });
-
-        await promptForConflictResolution('test-skill');
-
-        expect(inquirer.prompt).toHaveBeenCalledWith([
-            expect.objectContaining({
-                type: 'select',
-                name: 'resolution',
-            }),
-        ]);
-    });
-
-    it('should include skill name in the prompt message', async () => {
-        inquirer.prompt.mockResolvedValueOnce({ resolution: 'skip' });
+    it('names the skill in the prompt and offers every resolution', async () => {
+        select.mockResolvedValueOnce('overwrite');
 
         await promptForConflictResolution('specific-skill');
 
-        const promptConfig = inquirer.prompt.mock.calls[0][0][0];
-        expect(promptConfig.message).toContain('specific-skill');
+        const config = optionsOf(select);
+        expect(config.message).toContain('specific-skill');
+        expect(config.options).toEqual([
+            { value: 'overwrite', label: 'Overwrite' },
+            { value: 'overwriteAll', label: 'Overwrite all remaining' },
+            { value: 'skip', label: 'Skip' },
+            { value: 'cancel', label: 'Cancel installation' },
+        ]);
+    });
+});
+
+describe('promptForOrphanResolution', () => {
+    it('removes every orphan when Remove all is chosen', async () => {
+        select.mockResolvedValueOnce('removeAll');
+
+        expect(await promptForOrphanResolution(['a', 'b'], '/skills')).toEqual({
+            action: 'remove',
+            names: ['a', 'b'],
+        });
+        expect(printed()).toContain('Found 2 orphaned skill directories');
     });
 
-    it('should offer overwrite, overwrite all, skip, and cancel options', async () => {
-        inquirer.prompt.mockResolvedValueOnce({ resolution: 'overwrite' });
+    it('asks about each orphan when Review each is chosen', async () => {
+        select
+            .mockResolvedValueOnce('reviewEach')
+            .mockResolvedValueOnce('skip')
+            .mockResolvedValueOnce('removeAll');
 
-        await promptForConflictResolution('test-skill');
-
-        const promptConfig = inquirer.prompt.mock.calls[0][0][0];
-        const values = promptConfig.choices.map((c) => c.value);
-
-        expect(values).toContain('overwrite');
-        expect(values).toContain('overwriteAll');
-        expect(values).toContain('skip');
-        expect(values).toContain('cancel');
+        expect(
+            await promptForOrphanResolution(['a', 'b', 'c'], '/skills')
+        ).toEqual({ action: 'remove', names: ['b', 'c'] });
+        expect(optionsOf(select, 1).message).toContain('"a"');
     });
 
-    it('should have descriptive labels for each option', async () => {
-        inquirer.prompt.mockResolvedValueOnce({ resolution: 'overwrite' });
+    it('returns skip and cancel as they are chosen', async () => {
+        select.mockResolvedValueOnce('skip').mockResolvedValueOnce('cancel');
 
-        await promptForConflictResolution('test-skill');
+        expect(await promptForOrphanResolution(['a'], '/skills')).toEqual({
+            action: 'skip',
+        });
+        expect(await promptForOrphanResolution(['a'], '/skills')).toEqual({
+            action: 'cancel',
+        });
+    });
+});
 
-        const promptConfig = inquirer.prompt.mock.calls[0][0][0];
-
-        const overwriteChoice = promptConfig.choices.find(
-            (c) => c.value === 'overwrite'
+describe('cancelling a prompt', () => {
+    it('throws PromptCancelledError on Ctrl-C or Escape', async () => {
+        select.mockResolvedValueOnce(CANCEL_SYMBOL);
+        await expect(promptForMethod()).rejects.toBeInstanceOf(
+            PromptCancelledError
         );
-        const overwriteAllChoice = promptConfig.choices.find(
-            (c) => c.value === 'overwriteAll'
-        );
-        const skipChoice = promptConfig.choices.find((c) => c.value === 'skip');
-        const cancelChoice = promptConfig.choices.find(
-            (c) => c.value === 'cancel'
+
+        multiselect.mockResolvedValueOnce(CANCEL_SYMBOL);
+        await expect(promptForAgents()).rejects.toBeInstanceOf(
+            PromptCancelledError
         );
 
-        expect(overwriteChoice.name).toContain('Overwrite');
-        expect(overwriteAllChoice.name).toContain('Overwrite all');
-        expect(skipChoice.name).toContain('Skip');
-        expect(cancelChoice.name).toContain('Cancel');
+        confirm.mockResolvedValueOnce(CANCEL_SYMBOL);
+        await expect(promptForConfirmation()).rejects.toBeInstanceOf(
+            PromptCancelledError
+        );
     });
 });
 

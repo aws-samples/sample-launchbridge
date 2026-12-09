@@ -111,14 +111,15 @@ export function getSkillsDir(agentType, scope = 'local') {
 }
 
 /**
- * Get choices for inquirer prompts, optionally pre-checking detected agents.
+ * The agent prompt's options, in display order, optionally pre-checking
+ * detected agents.
  * @param {string[]} [preChecked] - Agent names to pre-check (e.g. from detectInstalledAgents)
- * @returns {Array<{name: string, value: string, checked: boolean}>}
+ * @returns {Array<{label: string, value: string, checked: boolean}>}
  */
 export function getAgentChoices(preChecked = []) {
     const preCheckedSet = new Set(preChecked);
     return Object.values(AGENTS).map((agent) => ({
-        name: agent.displayName,
+        label: agent.displayName,
         value: agent.name,
         checked: preCheckedSet.has(agent.name),
     }));
