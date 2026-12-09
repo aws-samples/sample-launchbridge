@@ -923,11 +923,22 @@ async function main() {
     const uncommittedSources = ASSET_SOURCES.filter((rel) =>
         uncommitted?.has(rel)
     );
+    // A skill with the paths that changed (relative to the clone), so a
+    // change git status doesn't list (an ignored file, a file in a submodule)
+    // can still be found.
+    const withPaths = (name) => {
+        const paths = (uncommitted.get(name) ?? []).map((p) =>
+            stripControlCharacters(p)
+        );
+        const listed = paths.slice(0, 3).join(', ');
+        const more = paths.length > 3 ? ` and ${paths.length - 3} more` : '';
+        return paths.length > 0 ? `${name} (${listed}${more})` : name;
+    };
     if (uncommittedNames.length > 0 || uncommittedSources.length > 0) {
         const parts = [];
         if (uncommittedNames.length > 0) {
             parts.push(
-                `These skills are installed as they are in the LaunchBridge clone, which has changes to them that are not committed: ${uncommittedNames.join(', ')}.`
+                `These skills are installed as they are in the LaunchBridge clone, which has changes to them that are not committed: ${uncommittedNames.map(withPaths).join(', ')}.`
             );
         }
         if (uncommittedSources.length > 0) {
@@ -937,7 +948,9 @@ async function main() {
                     : `lb-setup's AGENTS.md reference and Python dependency files are built from files the LaunchBridge clone has changes to that are not committed: ${uncommittedSources.join(', ')}.`
             );
         }
-        parts.push(`To see the changes: git -C "${sourcePath}" status`);
+        parts.push(
+            `To see the changes: git -C "${sourcePath}" status --ignored (an ignored file counts, as a copy install copies it; a path in a submodule shows in that submodule's own git status).`
+        );
         spacer();
         warn(parts.join(' '));
     }

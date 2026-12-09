@@ -1384,7 +1384,7 @@ describe.skipIf(!hasGit || process.platform === 'win32')(
             'copy',
         ];
         const WARNING =
-            'These skills are installed as they are in the LaunchBridge clone, which has changes to them that are not committed: testing-framework.';
+            'These skills are installed as they are in the LaunchBridge clone, which has changes to them that are not committed: testing-framework (skills/testing-framework/';
         const run = (answers) =>
             runAnswering(args, answers, {
                 cwd: path.join(root, 'project'),
@@ -1402,7 +1402,12 @@ describe.skipIf(!hasGit || process.platform === 'win32')(
 
             expect(declined.status, declined.output).toBe(0);
             expect(declined.output).toContain(WARNING);
-            expect(declined.output).toContain(`git -C "${clone}" status`);
+            expect(declined.output).toContain(
+                'testing-framework (skills/testing-framework/SKILL.md).'
+            );
+            expect(declined.output).toContain(
+                `git -C "${clone}" status --ignored`
+            );
             expect(declined.output.indexOf(WARNING)).toBeLessThan(
                 declined.output.indexOf('Proceed with installation?')
             );
@@ -1427,7 +1432,7 @@ describe.skipIf(!hasGit || process.platform === 'win32')(
 
             expect(run.status, run.stdout + run.stderr).toBe(0);
             expect(run.stdout).toContain(
-                `lb-setup's AGENTS.md reference and Python dependency files are built from files the LaunchBridge clone has changes to that are not committed: agent_steering/AGENTS.md. To see the changes: git -C "${clone}" status`
+                `lb-setup's AGENTS.md reference and Python dependency files are built from files the LaunchBridge clone has changes to that are not committed: agent_steering/AGENTS.md. To see the changes: git -C "${clone}" status --ignored`
             );
             expect(run.stdout).not.toContain(WARNING);
         }, 120000);
