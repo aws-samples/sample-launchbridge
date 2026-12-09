@@ -75,15 +75,13 @@ export const AI_DOMAIN_LABELS = {
 
 /** Descriptions for known domains. Unknown domains list their skill names. */
 export const AI_DOMAIN_DESCRIPTIONS = {
-    adr: 'Architecture decision log: /ai-adr stands it up, then writes records and moves them through propose, accept and decline',
-    agents: 'Agent context: /ai-agent-context (CLAUDE.md and README.md for a source directory), /ai-scaffold-agents-md (AGENTS.md as the single source), /ai-make-skill (write a new skill)',
-    dev: 'How the repository is developed: /ai-scaffold-dev-context, /ai-scaffold-dev-templates (issue, merge request and review templates), /ai-dev-issue (file an issue), /ai-dev-autopr (a spec or issue to a merge-ready pull or merge request)',
-    'human-docs':
-        'Documents for people: /ai-human-outline → /ai-human-draft, and export to Word, PDF and Excel with /ai-human-docx, /ai-human-pdf and /ai-human-xlsx (these need uv)',
+    adr: 'Record architecture decisions and why they were made',
+    agents: 'Write the instruction files coding agents read (CLAUDE.md, AGENTS.md)',
+    dev: 'File issues and take a change through to a ready pull request',
+    'human-docs': 'Draft documents and export them to Word, PDF or Excel',
     research:
-        'Spec-driven development: /ai-create → /ai-research → /ai-plan → /ai-implement → /ai-archive, plus the ai-workflow orchestrator',
-    'software-docs':
-        'Documentation tree: /ai-doc (file pages by Diátaxis mode), /ai-scaffold-docusaurus-site (scaffold a Docusaurus 3 site)',
+        'Research, plan and build a feature step by step, with a review at each step',
+    'software-docs': 'Write project documentation and set up a docs website',
 };
 
 /**
