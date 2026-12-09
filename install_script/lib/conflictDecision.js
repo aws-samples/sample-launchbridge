@@ -7,20 +7,31 @@
  * already exists. A directory LaunchBridge installed before (it is in the
  * previous manifest) may be replaced without asking. Any other directory with
  * that name belongs to someone else, so it is never replaced without a person
- * saying so: an unattended (--yes) run skips it, and an interactive run asks.
+ * saying so: an unattended (--yes) run skips it, and an interactive run asks
+ * until the person answers "Overwrite all remaining", which covers every
+ * remaining conflict in every agent's skills folder.
  */
 
 /**
- * @param {{ overwriteAll: boolean, yes?: boolean, previouslyInstalled: boolean }} options
+ * @param {{
+ *   overwriteAll: boolean,
+ *   overwriteAllChosen?: boolean,
+ *   yes?: boolean,
+ *   previouslyInstalled: boolean,
+ * }} options `overwriteAll` may be implied by the run (--yes, a method
+ *   change); `overwriteAllChosen` is set only when the person picked
+ *   "Overwrite all remaining" at a conflict prompt.
  * @returns {'overwrite' | 'skip' | 'prompt'}
  */
 export function decideExistingSkillPath({
     overwriteAll,
+    overwriteAllChosen = false,
     yes = false,
     previouslyInstalled,
 }) {
     if (previouslyInstalled) {
-        return overwriteAll ? 'overwrite' : 'prompt';
+        return overwriteAll || overwriteAllChosen ? 'overwrite' : 'prompt';
     }
-    return yes ? 'skip' : 'prompt';
+    if (yes) return 'skip';
+    return overwriteAllChosen ? 'overwrite' : 'prompt';
 }
