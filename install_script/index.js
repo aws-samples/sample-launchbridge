@@ -25,7 +25,6 @@ import {
     promptForScope,
     resolveScope,
     scopeRequiredReason,
-    globalPrecedenceNote,
     promptForSkillCategories,
     promptForMethod,
     promptForConfirmation,
@@ -61,6 +60,7 @@ import {
 import { decideUpdate, parseApplyCommit } from './lib/updateDecision.js';
 import { parseCLIFlags } from './lib/cliFlags.js';
 import { decideExistingSkillPath } from './lib/conflictDecision.js';
+import { showLogo } from './lib/logo.js';
 import {
     removePath,
     planOrphanCleanup,
@@ -105,7 +105,11 @@ import {
     error as uiError,
     muted,
     spacer,
+    rail,
+    open,
+    close,
 } from './lib/ui.js';
+import { PromptCancelledError } from './lib/promptManager.js';
 import {
     computeSkillHashes,
     computeFileHash,
@@ -160,29 +164,27 @@ function displayUpdatePreview(preview) {
     // Commit metadata and paths come from the remote.
     const clean = stripControlCharacters;
 
-    console.log(
+    rail(
         `  ${commits.length} incoming commit(s) on '${clean(branch)}' (${short(from)}..${short(to)}), ` +
             `${changedPaths.length} file(s) changed:`
     );
     const shown = commits.slice(0, 20);
     for (const c of shown) {
-        console.log(
+        rail(
             chalk.dim(
                 `    ${clean(c.hash)}  ${clean(c.date)}  ${clean(c.author)}  ${clean(c.subject)}`
             )
         );
     }
     if (commits.length > shown.length) {
-        console.log(
-            chalk.dim(`    … and ${commits.length - shown.length} more`)
-        );
+        rail(chalk.dim(`    … and ${commits.length - shown.length} more`));
     }
     spacer();
 
     const list = (label, items, highlight = false) => {
         if (!items.length) return;
         const line = `  ${label} (${items.length}): ${items.map(clean).join(', ')}`;
-        console.log(highlight ? chalk.yellow(line) : line);
+        rail(highlight ? chalk.yellow(line) : line);
     };
     list('Skill instructions (SKILL.md)', changes.skillInstructions, true);
     list(
@@ -197,10 +199,10 @@ function displayUpdatePreview(preview) {
         true
     );
     if (changes.scripts.length) {
-        console.log(`  Executable scripts touched: ${changes.scripts.length}`);
+        rail(`  Executable scripts touched: ${changes.scripts.length}`);
     }
     if (changes.other.length) {
-        console.log(`  Other files: ${changes.other.length}`);
+        rail(`  Other files: ${changes.other.length}`);
     }
     spacer();
     muted(
@@ -236,6 +238,7 @@ async function runUpdateCommand() {
     } = await import('./lib/ui.js');
 
     showLogo();
+    open('Update LaunchBridge');
 
     const scriptDir = path.dirname(fileURLToPath(import.meta.url));
     const sourcePath = path.resolve(scriptDir, '..');
@@ -284,7 +287,7 @@ async function runUpdateCommand() {
             success(`Already up to date (branch '${branch}').`);
         } else if (declined) {
             muted('Update not applied. Nothing was changed.');
-            spacer();
+            close('Nothing changed');
             process.exit(0);
         } else {
             success(
@@ -366,14 +369,14 @@ async function runUpdateCommand() {
         incomplete = true;
     }
 
-    spacer();
     if (incomplete) {
         uiError(
             'Not every install could be brought up to date; see the warnings above.'
         );
-        spacer();
+        close('Finished with errors');
         process.exit(1);
     }
+    close('Done');
     process.exit(0);
 }
 
@@ -506,38 +509,6 @@ async function pathExists(targetPath) {
     }
 }
 
-const logo = [
-    '',
-    ' ██╗      █████╗ ██╗   ██╗███╗   ██╗ ██████╗██╗  ██╗██████╗ ██████╗ ██╗██████╗  ██████╗ ███████╗',
-    ' ██║     ██╔══██╗██║   ██║████╗  ██║██╔════╝██║  ██║██╔══██╗██╔══██╗██║██╔══██╗██╔════╝ ██╔════╝',
-    ' ██║     ███████║██║   ██║██╔██╗ ██║██║     ███████║██████╔╝██████╔╝██║██║  ██║██║  ███╗█████╗  ',
-    ' ██║     ██╔══██║██║   ██║██║╚██╗██║██║     ██╔══██║██╔══██╗██╔══██╗██║██║  ██║██║   ██║██╔══╝  ',
-    ' ███████╗██║  ██║╚██████╔╝██║ ╚████║╚██████╗██║  ██║██████╔╝██║  ██║██║██████╔╝╚██████╔╝███████╗',
-    ' ╚══════╝╚═╝  ╚═╝ ╚═════╝ ╚═╝  ╚═══╝ ╚═════╝╚═╝  ╚═╝╚═════╝ ╚═╝  ╚═╝╚═╝╚═════╝  ╚═════╝ ╚══════╝',
-    ' ══════════════════════════════════╡  A G E N T   S K I L L S  ╞════════════════════════════════',
-    '',
-];
-
-function showLogo() {
-    const gradient = [
-        '#FF6000',
-        '#FF6D00',
-        '#FF7A00',
-        '#FF8700',
-        '#FF9400',
-        '#FFA000',
-        '#FFAA00',
-        '#1394cb',
-    ];
-
-    console.log();
-    logo.forEach((line, i) => {
-        const color = gradient[Math.min(i, gradient.length - 1)];
-        console.log(chalk.hex(color)(line));
-    });
-    console.log('');
-}
-
 /**
  * Runs when launchbridge is an npm package (`npm install -g`) rather
  * than a clone: makes sure ~/.launchbridge is a clone of LaunchBridge, then
@@ -600,7 +571,7 @@ async function main() {
     }
 
     showLogo();
-    console.log('This tool will help you install the LaunchBridge Skills\n');
+    open('Install the LaunchBridge skills');
 
     // Step 1: Auto-detect source path (parent directory of install_script)
     const scriptDir = path.dirname(fileURLToPath(import.meta.url));
@@ -725,8 +696,6 @@ async function main() {
         warn(
             `This folder also has a local LaunchBridge install. ${bothInstalls}`
         );
-    } else if (scope === 'global' && !globalManifest) {
-        warn(globalPrecedenceNote());
     } else if (scope === 'local' && globalManifest) {
         warn(`A global LaunchBridge install exists too. ${bothInstalls}`);
     }
@@ -951,11 +920,22 @@ async function main() {
     const uncommittedSources = ASSET_SOURCES.filter((rel) =>
         uncommitted?.has(rel)
     );
+    // A skill with the paths that changed (relative to the clone), so a
+    // change git status doesn't list (an ignored file, a file in a submodule)
+    // can still be found.
+    const withPaths = (name) => {
+        const paths = (uncommitted.get(name) ?? []).map((p) =>
+            stripControlCharacters(p)
+        );
+        const listed = paths.slice(0, 3).join(', ');
+        const more = paths.length > 3 ? ` and ${paths.length - 3} more` : '';
+        return paths.length > 0 ? `${name} (${listed}${more})` : name;
+    };
     if (uncommittedNames.length > 0 || uncommittedSources.length > 0) {
         const parts = [];
         if (uncommittedNames.length > 0) {
             parts.push(
-                `These skills are installed as they are in the LaunchBridge clone, which has changes to them that are not committed: ${uncommittedNames.join(', ')}.`
+                `These skills are installed as they are in the LaunchBridge clone, which has changes to them that are not committed: ${uncommittedNames.map(withPaths).join(', ')}.`
             );
         }
         if (uncommittedSources.length > 0) {
@@ -965,7 +945,9 @@ async function main() {
                     : `lb-setup's AGENTS.md reference and Python dependency files are built from files the LaunchBridge clone has changes to that are not committed: ${uncommittedSources.join(', ')}.`
             );
         }
-        parts.push(`To see the changes: git -C "${sourcePath}" status`);
+        parts.push(
+            `To see the changes: git -C "${sourcePath}" status --ignored (an ignored file counts, as a copy install copies it; a path in a submodule shows in that submodule's own git status).`
+        );
         spacer();
         warn(parts.join(' '));
     }
@@ -984,8 +966,7 @@ async function main() {
     }
 
     const cancelInstallation = () => {
-        spacer();
-        muted('Installation cancelled.');
+        close('Installation cancelled.');
         process.exit(0);
     };
     if (!confirmed) cancelInstallation();
@@ -2568,10 +2549,17 @@ async function main() {
 
     // Step 8: Exit with appropriate code
     const exitCode = assetsFailed || recordFailed ? 1 : getExitCode(report);
+    close(exitCode === 0 ? 'Done' : 'Finished with errors');
     process.exit(exitCode);
 }
 
 main().catch((error) => {
+    // Ctrl-C or Escape at a prompt: end the rail, with the shell's usual
+    // status for an interrupted command.
+    if (error instanceof PromptCancelledError) {
+        close(error.message);
+        process.exit(130);
+    }
     let errorMessage = error.message;
 
     if (

@@ -1,10 +1,10 @@
 // Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 // SPDX-License-Identifier: MIT-0
 /**
- * A symlink install makes skill folders links, which older Kiro IDE and
- * Cline releases don't load. The installer says so before it installs, and
- * points at --method copy; it says nothing for a copy install or for agents
- * that load linked folders.
+ * A symlink install makes skill folders links, which older Cline releases
+ * don't load. The installer says so before it installs, and points at
+ * --method copy; it says nothing for a copy install or for agents that load
+ * linked folders, Kiro included.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -20,16 +20,12 @@ const INSTALLER = path.resolve(HERE, '..', '..', 'index.js');
 const LINKS = "don't load skill folders that are links";
 
 describe('linkedFoldersWarning', () => {
-    it('names Kiro and Cline for a symlink install', () => {
+    it('names Cline for a symlink install', () => {
         expect(
             linkedFoldersWarning('symlink', ['claude', 'kiro', 'cline'])
         ).toBe(
-            "Older Kiro and Cline releases don't load skill folders that are links, which is what a symlink install makes. " +
-                "If the skills don't appear in Kiro or Cline, install again with --method copy."
-        );
-        expect(linkedFoldersWarning('symlink', ['kiro'])).toBe(
-            "Older Kiro releases don't load skill folders that are links, which is what a symlink install makes. " +
-                "If the skills don't appear in Kiro, install again with --method copy."
+            "Older Cline releases don't load skill folders that are links, which is what a symlink install makes. " +
+                "If the skills don't appear in Cline, install again with --method copy."
         );
         expect(linkedFoldersWarning('symlink', ['codex', 'cline'])).toBe(
             "Older Cline releases don't load skill folders that are links, which is what a symlink install makes. " +
@@ -45,6 +41,7 @@ describe('linkedFoldersWarning', () => {
         expect(
             linkedFoldersWarning('symlink', [
                 'claude',
+                'kiro',
                 'codex',
                 'roo',
                 'pi',
@@ -97,19 +94,19 @@ describe.skipIf(!hasGit || process.platform === 'win32')(
                 }
             );
 
-        it('is given for Kiro before the summary', () => {
+        it('is given for Cline before the summary', () => {
             const result = install(
                 '--scope',
                 'local',
                 '--agent',
-                'kiro',
+                'cline',
                 '--method',
                 'symlink'
             );
 
             expect(result.status, result.stdout + result.stderr).toBe(0);
             const warning = result.stdout.indexOf(
-                `Older Kiro releases ${LINKS}`
+                `Older Cline releases ${LINKS}`
             );
             expect(warning).toBeGreaterThan(-1);
             expect(warning).toBeLessThan(
@@ -146,12 +143,12 @@ describe.skipIf(!hasGit || process.platform === 'win32')(
             expect(result.stdout).not.toContain(LINKS);
         }, 120000);
 
-        it('is not given for Claude Code', () => {
+        it('is not given for Claude Code or Kiro', () => {
             const result = install(
                 '--scope',
                 'local',
                 '--agent',
-                'claude',
+                'claude,kiro',
                 '--method',
                 'symlink'
             );

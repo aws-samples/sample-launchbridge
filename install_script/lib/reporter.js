@@ -3,7 +3,15 @@
 
 import chalk from 'chalk';
 import { AGENTS } from './agentConfig.js';
-import { section, kv, divider, spacer, muted, nextStepPanel } from './ui.js';
+import {
+    section,
+    kv,
+    divider,
+    spacer,
+    muted,
+    nextStepPanel,
+    rail,
+} from './ui.js';
 
 /**
  * Reporter Module
@@ -79,9 +87,10 @@ export function describeTargets(targets) {
 
 /**
  * Agents whose older releases don't load a skill folder that is a link
- * (kirodotdev/Kiro#6401, cline/cline#11113).
+ * (cline/cline#11113). Kiro is no longer listed: its current releases load
+ * linked skill folders (kirodotdev/Kiro#6401).
  */
-const SKIP_LINKED_FOLDERS = ['kiro', 'cline'];
+const SKIP_LINKED_FOLDERS = ['cline'];
 
 /**
  * The warning for a symlink install for agents whose older releases don't
@@ -114,24 +123,24 @@ export function displayProgress(skillName, agent, status) {
 
     switch (status.toLowerCase()) {
         case 'success':
-            console.log(chalk.green(`  ✓ ${skillName} ${label}`));
+            rail(chalk.green(`  ✓ ${skillName} ${label}`));
             break;
         case 'failure':
         case 'failed':
         case 'error':
-            console.log(chalk.red(`  ✗ ${skillName} ${label}`));
+            rail(chalk.red(`  ✗ ${skillName} ${label}`));
             break;
         case 'installing':
         case 'in-progress':
         case 'in_progress':
-            console.log(chalk.dim(`  · ${skillName} ${label}`));
+            rail(chalk.dim(`  · ${skillName} ${label}`));
             break;
         case 'skipped':
         case 'skip':
-            console.log(chalk.dim(`  ○ ${skillName} ${label} — skipped`));
+            rail(chalk.dim(`  ○ ${skillName} ${label} — skipped`));
             break;
         default:
-            console.log(`  ${skillName} ${label} [${status}]`);
+            rail(`  ${skillName} ${label} [${status}]`);
     }
 }
 
@@ -147,7 +156,7 @@ export function displayFinalReport(report) {
 
     section('Results');
 
-    console.log(
+    rail(
         `  ${chalk.green(`${successCount} skills installed`)}` +
             (failedCount ? `  ${chalk.red(`${failedCount} failed`)}` : '') +
             (skippedCount ? `  ${chalk.dim(`${skippedCount} skipped`)}` : '') +
@@ -158,11 +167,9 @@ export function displayFinalReport(report) {
 
     if (report.failed.length > 0) {
         spacer();
-        console.log(chalk.red('  Failed:'));
+        rail(chalk.red('  Failed:'));
         for (const result of report.failed) {
-            console.log(
-                chalk.red(`    • ${result.skillName} (${result.agent})`)
-            );
+            rail(chalk.red(`    • ${result.skillName} (${result.agent})`));
             if (result.error) {
                 muted(result.error);
             }
@@ -171,19 +178,17 @@ export function displayFinalReport(report) {
 
     if (report.skipped.length > 0) {
         spacer();
-        console.log(chalk.dim('  Skipped:'));
+        rail(chalk.dim('  Skipped:'));
         for (const result of report.skipped) {
-            console.log(
-                chalk.dim(`    • ${result.skillName} (${result.agent})`)
-            );
+            rail(chalk.dim(`    • ${result.skillName} (${result.agent})`));
         }
     }
 
     if (warnings.length > 0) {
         spacer();
-        console.log(chalk.yellow('  Warnings:'));
+        rail(chalk.yellow('  Warnings:'));
         for (const warning of warnings) {
-            console.log(chalk.yellow(`    ⚠ ${warning}`));
+            rail(chalk.yellow(`    ⚠ ${warning}`));
         }
     }
 
@@ -360,7 +365,7 @@ export function displayLifecycleReport(report) {
     // Scenario-specific header
     switch (report.scenario) {
         case 'idempotent_rerun':
-            console.log(
+            rail(
                 chalk.green('  Installation is up to date — no changes needed.')
             );
             _displayWarnings(report.warnings);
@@ -369,13 +374,13 @@ export function displayLifecycleReport(report) {
 
         case 'fresh_install': {
             if (report.failed.length === 0) {
-                console.log(
+                rail(
                     chalk.green(
                         `  ${report.installed.length} skill${report.installed.length !== 1 ? 's' : ''} installed.`
                     )
                 );
             } else {
-                console.log(
+                rail(
                     `  ${chalk.green(`${report.installed.length} installed`)}  ${chalk.red(`${report.failed.length} failed`)}`
                 );
             }
@@ -388,7 +393,7 @@ export function displayLifecycleReport(report) {
         }
 
         case 'release_upgrade':
-            console.log(
+            rail(
                 chalk.bold.cyan(
                     `  Upgrading from v${report.upgradeFromVersion} to v${report.upgradeToVersion}`
                 )
@@ -397,14 +402,12 @@ export function displayLifecycleReport(report) {
             break;
 
         case 'interrupt_recovery':
-            console.log(
-                chalk.yellow('  Recovering from interrupted installation...')
-            );
+            rail(chalk.yellow('  Recovering from interrupted installation...'));
             spacer();
             break;
 
         case 'switch_from_global':
-            console.log(
+            rail(
                 chalk.bold.cyan(
                     '  Switching this repository from the global LaunchBridge install to a local one'
                 )
@@ -437,14 +440,14 @@ export function displayLifecycleReport(report) {
     }
 
     if (parts.length > 0) {
-        console.log(`  ${parts.join('  ')}`);
+        rail(`  ${parts.join('  ')}`);
     }
 
     // Reset reasons
     if (report.resetReasons.length > 0) {
         spacer();
         for (const reason of report.resetReasons) {
-            console.log(chalk.dim(`  → ${reason}`));
+            rail(chalk.dim(`  → ${reason}`));
         }
     }
 
@@ -470,9 +473,9 @@ export function displayLifecycleReport(report) {
 function _displayFailed(failed) {
     if (failed.length > 0) {
         spacer();
-        console.log(chalk.red('  Failed:'));
+        rail(chalk.red('  Failed:'));
         for (const skillName of failed) {
-            console.log(chalk.red(`    • ${skillName}`));
+            rail(chalk.red(`    • ${skillName}`));
         }
     }
 }
@@ -485,9 +488,9 @@ function _displayFailed(failed) {
 function _displayWarnings(warnings) {
     if (warnings.length > 0) {
         spacer();
-        console.log(chalk.yellow('  Warnings:'));
+        rail(chalk.yellow('  Warnings:'));
         for (const warning of warnings) {
-            console.log(chalk.yellow(`    ⚠ ${warning}`));
+            rail(chalk.yellow(`    ⚠ ${warning}`));
         }
     }
 }

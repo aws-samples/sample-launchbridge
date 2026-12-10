@@ -8,7 +8,7 @@
 
 import fs from 'fs/promises';
 import { safePathJoin } from './pathSanitizer.js';
-import { success, error as uiError, spinner } from './ui.js';
+import { success, error as uiError, spinner, rail } from './ui.js';
 
 /**
  * Folder structure definition
@@ -218,16 +218,16 @@ export async function runFolderSetup(basePath, installedSkills = []) {
     }
 
     if (result.skipped.length > 0) {
-        console.log('\nSkipped (already exist):');
+        rail('\n  Skipped (already exist):');
         for (const directory of result.skipped) {
-            console.log(`  - ${directory}`);
+            rail(`    - ${directory}`);
         }
     }
 
     if (result.errors.length > 0) {
-        console.log('\nErrors:');
+        rail('\n  Errors:');
         for (const error of result.errors) {
-            console.log(`  ! ${error}`);
+            rail(`    ! ${error}`);
         }
     }
 

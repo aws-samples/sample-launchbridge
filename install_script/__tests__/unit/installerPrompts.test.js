@@ -238,6 +238,40 @@ describe.skipIf(!hasGit || process.platform === 'win32')(
             fs.lstatSync(dir).isSymbolicLink() &&
             fs.realpathSync(dir) === fs.realpathSync(source(name));
 
+        describe('a prompt that is not answered', () => {
+            it('ends the run with exit 130 on Ctrl-C, installing nothing', async () => {
+                const { status, output } = await answering(
+                    [],
+                    [
+                        {
+                            prompt: 'Select the agents to install skills for:',
+                            keys: '\u0003',
+                        },
+                    ]
+                );
+
+                expect(status, output).toBe(130);
+                expect(output).toContain('Installation cancelled.');
+                expect(fs.existsSync(globalSkill('lb-setup'))).toBe(false);
+            }, 60000);
+
+            it('stops with a clear error when input is closed', () => {
+                const result = spawnSync(process.execPath, [INSTALLER], {
+                    cwd,
+                    encoding: 'utf-8',
+                    env,
+                    input: '',
+                });
+                const output = result.stdout + result.stderr;
+
+                expect(result.status, output).toBe(1);
+                expect(output).toContain(
+                    'No input for the prompt "Select the agents to install skills for:"'
+                );
+                expect(output).toContain('pass --yes with --scope');
+            }, 60000);
+        });
+
         describe('a recorded skill folder laid out another way than this run installs it', () => {
             const SKILLS = 'lb-setup,testing-framework';
             const globalArgs = (method = 'symlink', skills = SKILLS) => [
@@ -1350,7 +1384,7 @@ describe.skipIf(!hasGit || process.platform === 'win32')(
             'copy',
         ];
         const WARNING =
-            'These skills are installed as they are in the LaunchBridge clone, which has changes to them that are not committed: testing-framework.';
+            'These skills are installed as they are in the LaunchBridge clone, which has changes to them that are not committed: testing-framework (skills/testing-framework/';
         const run = (answers) =>
             runAnswering(args, answers, {
                 cwd: path.join(root, 'project'),
@@ -1368,7 +1402,12 @@ describe.skipIf(!hasGit || process.platform === 'win32')(
 
             expect(declined.status, declined.output).toBe(0);
             expect(declined.output).toContain(WARNING);
-            expect(declined.output).toContain(`git -C "${clone}" status`);
+            expect(declined.output).toContain(
+                'testing-framework (skills/testing-framework/SKILL.md).'
+            );
+            expect(declined.output).toContain(
+                `git -C "${clone}" status --ignored`
+            );
             expect(declined.output.indexOf(WARNING)).toBeLessThan(
                 declined.output.indexOf('Proceed with installation?')
             );
@@ -1393,7 +1432,7 @@ describe.skipIf(!hasGit || process.platform === 'win32')(
 
             expect(run.status, run.stdout + run.stderr).toBe(0);
             expect(run.stdout).toContain(
-                `lb-setup's AGENTS.md reference and Python dependency files are built from files the LaunchBridge clone has changes to that are not committed: agent_steering/AGENTS.md. To see the changes: git -C "${clone}" status`
+                `lb-setup's AGENTS.md reference and Python dependency files are built from files the LaunchBridge clone has changes to that are not committed: agent_steering/AGENTS.md. To see the changes: git -C "${clone}" status --ignored`
             );
             expect(run.stdout).not.toContain(WARNING);
         }, 120000);
