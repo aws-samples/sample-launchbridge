@@ -255,23 +255,6 @@ export function scopeRequiredReason(resolvedFlags, existing = {}) {
 }
 
 /**
- * The note shown when Global is chosen where there is no global install yet:
- * the global skills take over from local installs in other repositories.
- *
- * @returns {string}
- */
-export function globalPrecedenceNote() {
-    return (
-        'Claude Code and Cline run a global skill in place of a project skill of ' +
-        'the same name, so in your other repositories that have a local ' +
-        'LaunchBridge install they will run these global skills, and the global ' +
-        'lb-setup refuses to prepare those repositories (Kiro and Roo Code keep ' +
-        'running the local ones). See "Both installs in one repository" in the ' +
-        'User Guide.'
-    );
-}
-
-/**
  * The install scope: the `--scope` flag; else, for a `--yes` run in a folder
  * with a local install, Local (see scopeRequiredReason for anywhere else);
  * else the scope prompt, whose default is defaultScope's.

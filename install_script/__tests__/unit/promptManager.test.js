@@ -21,7 +21,6 @@ import {
     promptForSkillCategories,
     resolveScope,
     scopeRequiredReason,
-    globalPrecedenceNote,
     promptForConfirmation,
     promptForUpdateConfirmation,
     promptForConflictResolution,
@@ -164,14 +163,6 @@ describe('scopeRequiredReason', () => {
         ).toBeNull();
         expect(scopeRequiredReason({ scope: 'global', yes: true })).toBeNull();
         expect(scopeRequiredReason({ scope: null, yes: false })).toBeNull();
-    });
-});
-
-describe('globalPrecedenceNote', () => {
-    it('says which agents run the global skills over a local install', () => {
-        const note = globalPrecedenceNote();
-        expect(note).toMatch(/Claude Code and Cline/);
-        expect(note).toMatch(/refuses to prepare those repositories/);
     });
 });
 

@@ -25,7 +25,6 @@ import {
     promptForScope,
     resolveScope,
     scopeRequiredReason,
-    globalPrecedenceNote,
     promptForSkillCategories,
     promptForMethod,
     promptForConfirmation,
@@ -697,8 +696,6 @@ async function main() {
         warn(
             `This folder also has a local LaunchBridge install. ${bothInstalls}`
         );
-    } else if (scope === 'global' && !globalManifest) {
-        warn(globalPrecedenceNote());
     } else if (scope === 'local' && globalManifest) {
         warn(`A global LaunchBridge install exists too. ${bothInstalls}`);
     }
