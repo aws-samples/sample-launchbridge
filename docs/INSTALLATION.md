@@ -3,7 +3,7 @@
 
 # Installing LaunchBridge
 
-The full installation reference: prerequisites, AWS credentials, both install paths, global and local scope, updates, and release verification. For the short version, see the [README](../README.md#quick-install) or the [Quick Start Install Guide](../QUICKSTART_INSTALL.md). After installing, the [User Guide](USER_GUIDE.md) covers configuration and every skill.
+The full installation reference: prerequisites, AWS credentials, both install paths, global and local scope, updates, and release verification. For the short version, see the [README](../README.md#quick-install). After installing, the [User Guide](USER_GUIDE.md) covers configuration and every skill.
 
 ## Contents
 

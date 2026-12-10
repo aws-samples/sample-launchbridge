@@ -104,7 +104,6 @@ flowchart LR
 ```
 launchbridge/
 ├── README.md
-├── QUICKSTART_INSTALL.md           # Short install guide
 ├── RELEASING.md                    # Maintainer release steps
 ├── LICENSE                         # MIT-0
 ├── version.txt                     # Release version and release notes

@@ -70,7 +70,6 @@ This previews incoming changes and applies them only after you confirm. Then say
 
 | Document                                        | What's in it                                                                                         |
 | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| [Quick Start Install](QUICKSTART_INSTALL.md)    | Step-by-step install in under 5 minutes                                                              |
 | [Installing LaunchBridge](docs/INSTALLATION.md) | Prerequisites, AWS credentials and IAM, npm vs. clone, global vs. local, updates, verifying releases |
 | [User Guide](docs/USER_GUIDE.md)                | Post-install configuration, every skill, AI skills, workflows and use cases                          |
 | [Architecture](docs/ARCHITECTURE.md)            | System diagram and trust boundaries, repository layout, `.lb_workspace/` structure                   |

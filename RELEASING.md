@@ -94,7 +94,7 @@ Then set the release version, the same in every file:
 - `version.txt` (first token on the first line; the installer reads it)
 - `package.json`
 - `package-lock.json` (run `npm install --package-lock-only` after changing `package.json`)
-- the example release tag (`v<version>`) in `QUICKSTART_INSTALL.md`'s clone steps and in `docs/INSTALLATION.md`'s Verifying a release
+- the example release tag (`v<version>`) in `docs/INSTALLATION.md`'s Verifying a release
 
 Commit the version change. The release tag points at this commit.
 
