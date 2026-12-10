@@ -537,10 +537,10 @@ All skill artifacts live under `.lb_workspace/` at the project root. This keeps 
 
 - **The core skills need only Bedrock inference** and create no AWS resources. The optional
   features the user turns on need more (Textract OCR, video transcription, which writes S3
-  objects and Transcribe jobs, and Polly audio in data-wrangler; see the README's AWS
-  Credentials section). If a skill appears to need any other permission, that is a bug to
-  raise, not a permission to request. To see what the configured profile can actually
-  do:
+  objects and Transcribe jobs, and Polly audio in data-wrangler; see the AWS Credentials
+  section of LaunchBridge's docs/INSTALLATION.md). If a skill appears to need any other
+  permission, that is a bug to raise, not a permission to request. To see what the
+  configured profile can actually do:
 
   ```bash
   python3 -I "<skills-dir>/lb-setup/scripts/check_permission_scope.py" \
