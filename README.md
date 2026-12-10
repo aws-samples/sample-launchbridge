@@ -14,6 +14,8 @@
 
 LaunchBridge is a suite of AI agent skills installed into any codebase to give your coding agent deep, persistent understanding of that project. Instead of re-explaining your codebase every session, LaunchBridge indexes it once and updates as needed, so your agent always has context, coding guardrails, and tooling ready to go.
 
+Built for FDE engagements. Install it at kickoff or when you join an engagement. It indexes the code and the project documents, so the agent knows the project from the first session. Deliver it with the PoC, so the customer can measure each change against a baseline and keep only the changes that help.
+
 It ships as a CLI installer (`launchbridge`) that installs the skills for Kiro, Claude Code, Codex, Cline, Roo Code, Pi or any compatible agent — globally for every project (the default), or locally into one repository. Once a project is set up, the skills work together across the development lifecycle:
 
 - **Understand** — `indexing-and-qa` indexes source files and project documents (PDFs, decks, meeting notes) into queryable summaries via an MCP server
@@ -24,7 +26,7 @@ It ships as a CLI installer (`launchbridge`) that installs the skills for Kiro, 
 - **Measure** — `operational-metrics` instruments GenAI calls and produces cost/latency reports with scaling projections
 - **Recommend** — `feature-recommendations` suggests future development areas and gauges production readiness
 
-Optional **AI skills** from the open-source [ai-skills](https://github.com/aws-samples/sample-ai-skills) library add spec-driven development (`/ai-create → /ai-research → /ai-plan → /ai-implement`), architecture decision records, agent-context files, and document export. They need no AWS credentials. See [AI Skills](docs/USER_GUIDE.md#ai-skills-optional-add-on).
+**AI skills** from the open-source [ai-skills](https://github.com/aws-samples/sample-ai-skills) library add spec-driven development (`/ai-create → /ai-research → /ai-plan → /ai-implement`), architecture decision records, agent-context files, and document export. They need no AWS credentials. See [AI Skills](docs/USER_GUIDE.md#ai-skills-optional-add-on).
 
 ## Quick Install
 
