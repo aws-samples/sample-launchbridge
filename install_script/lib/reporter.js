@@ -87,9 +87,10 @@ export function describeTargets(targets) {
 
 /**
  * Agents whose older releases don't load a skill folder that is a link
- * (kirodotdev/Kiro#6401, cline/cline#11113).
+ * (cline/cline#11113). Kiro is no longer listed: its current releases load
+ * linked skill folders (kirodotdev/Kiro#6401).
  */
-const SKIP_LINKED_FOLDERS = ['kiro', 'cline'];
+const SKIP_LINKED_FOLDERS = ['cline'];
 
 /**
  * The warning for a symlink install for agents whose older releases don't
