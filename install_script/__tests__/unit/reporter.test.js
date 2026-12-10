@@ -672,10 +672,13 @@ describe('Reporter Module', () => {
             ...extra,
         });
 
-        // The rows of the box, from its top border to its bottom border.
+        // The rows of the box, from its top border (with the NEXT STEP
+        // badge, hanging off the rail) to its bottom border.
         const panel = () => {
-            const top = consoleOutput.findIndex((l) => l.startsWith('╔'));
-            const bottom = consoleOutput.findIndex((l) => l.startsWith('╚'));
+            const top = consoleOutput.findIndex((l) => l.includes('NEXT STEP'));
+            const bottom = consoleOutput.findIndex(
+                (l, i) => i > top && l.startsWith('├')
+            );
             assert.ok(top >= 0 && bottom > top, 'prints a box');
             return consoleOutput.slice(top, bottom + 1);
         };
@@ -693,8 +696,8 @@ describe('Reporter Module', () => {
                 consoleOutput.indexOf(rows.at(-1)) + 1
             );
             assert.ok(
-                after.every((l) => l.trim() === ''),
-                'nothing follows the box'
+                after.every((l) => ['', '│'].includes(l.trim())),
+                'nothing but the rail follows the box'
             );
             assert.ok(
                 consoleOutput.findIndex((l) => l.includes('a warning')) <
@@ -735,7 +738,7 @@ describe('Reporter Module', () => {
                 for (const row of rows) {
                     assert.strictEqual([...row].length, width, row);
                 }
-                const words = rows.join(' ').replace(/[║╔╗╚╝═]/g, ' ');
+                const words = rows.join(' ').replace(/[│╮╯├─◇]/g, ' ');
                 assert.ok(
                     words
                         .replace(/\s+/g, ' ')

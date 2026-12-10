@@ -39,10 +39,10 @@ export function skillLayout(method, ownFiles) {
  * needs neither Developer Mode nor an Administrator shell.
  *
  * Codex, Claude Code, Roo Code and pi load a linked skill folder (Codex skips
- * a skill whose SKILL.md is a link, openai/codex#15844). Older Kiro IDE and
- * Cline releases skip linked skill folders (kirodotdev/Kiro#6401,
- * cline/cline#11113), so the installer warns when a symlink install is for
- * either of them.
+ * a skill whose SKILL.md is a link, openai/codex#15844), and so do current
+ * Kiro releases (kirodotdev/Kiro#6401). Older Cline releases skip linked
+ * skill folders (cline/cline#11113), so the installer warns when a symlink
+ * install is for Cline.
  *
  * @param {string} source - The skill's source folder
  * @param {string} target - Where the link is made (must not exist)

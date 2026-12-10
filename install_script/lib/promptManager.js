@@ -3,11 +3,18 @@
 /**
  * Prompt Manager Module
  *
- * Handles all user interactions using Inquirer.js.
+ * Handles all user interactions using @clack/prompts. Every prompt goes
+ * through ask(), which ends the run on Ctrl-C and when input is closed, and
+ * lets the process exit once no prompt is waiting.
  */
 
-import inquirer from 'inquirer';
-import chalk from 'chalk';
+import {
+    select,
+    multiselect,
+    groupMultiselect,
+    confirm,
+    isCancel,
+} from '@clack/prompts';
 import { getAgentChoices, getSkillsDir } from './agentConfig.js';
 import {
     SKILL_CATEGORIES,
@@ -15,9 +22,76 @@ import {
     resolveAllSkills,
 } from './skillDiscovery.js';
 import { stripControlCharacters } from './terminalText.js';
+import { info, warn, rail, muted, afterPrompt } from './ui.js';
 
-/** Strips the default '?' prefix from all inquirer prompts */
-const p = (question) => ({ prefix: '', ...question });
+/** Thrown when a prompt is cancelled with Ctrl-C or Escape. */
+export class PromptCancelledError extends Error {
+    constructor() {
+        super('Installation cancelled.');
+        this.name = 'PromptCancelledError';
+    }
+}
+
+/** Thrown when input ends while a prompt is waiting for an answer. */
+export class NoInputError extends Error {
+    constructor(message) {
+        super(
+            `No input for the prompt "${message}": the installer needs a terminal to ask. ` +
+                'To run it without one, pass --yes with --scope, --agent and --method (and --skills to choose skills).'
+        );
+        this.name = 'NoInputError';
+    }
+}
+
+/**
+ * Runs one clack prompt. stdin holds the process open only while a prompt
+ * waits: clack leaves a piped stdin referenced after it closes, which would
+ * keep a finished run alive. Input that ends mid-prompt (a closed pipe,
+ * `< /dev/null`) would otherwise leave clack waiting for ever, so it is an
+ * error.
+ *
+ * @template T
+ * @param {(options: object) => Promise<T | symbol>} prompt - A clack prompt
+ * @param {object} options - Its options; `message` names it in errors
+ * @returns {Promise<T>}
+ */
+async function ask(prompt, options) {
+    const stdin = process.stdin;
+    stdin.ref?.();
+    let onEnd;
+    const ended = new Promise((resolve) => {
+        onEnd = () => resolve(NO_INPUT);
+        stdin.once('end', onEnd);
+    });
+    try {
+        const value = await Promise.race([
+            stdin.readableEnded ? NO_INPUT : prompt(options),
+            ended,
+        ]);
+        if (value === NO_INPUT) throw new NoInputError(options.message);
+        if (isCancel(value)) throw new PromptCancelledError();
+        return value;
+    } finally {
+        stdin.off('end', onEnd);
+        stdin.unref?.();
+        afterPrompt();
+    }
+}
+const NO_INPUT = Symbol('no input');
+
+/** `values` in the order of `order` (clack returns them as they were checked). */
+function inOrder(values, order) {
+    return order.filter((value) => values.includes(value));
+}
+
+/**
+ * Prints the context notes shown above a prompt, each marked with ℹ on the
+ * rail so they don't read as options.
+ * @param {string[]} notes
+ */
+function printNotes(notes) {
+    for (const note of notes) info(note);
+}
 
 /**
  * @typedef {import('./agentConfig.js').AgentType} Agent
@@ -57,32 +131,28 @@ export async function promptForAgents(manifestAgents = null, { from } = {}) {
 
     if (preSelected.length > 0) {
         const names = stripControlCharacters(preSelected.join(', '));
-        console.log(
-            chalk.dim(
-                Object.hasOwn(RECORD_NAMES, from)
-                    ? `  From ${RECORD_NAMES[from]}: ${names} (pre-selected)`
-                    : `  From previous install: ${names} (pre-selected from version manifest)`
-            )
-        );
+        printNotes([
+            Object.hasOwn(RECORD_NAMES, from)
+                ? `From ${RECORD_NAMES[from]}: ${names} (pre-selected)`
+                : `From previous install: ${names} (pre-selected from version manifest)`,
+        ]);
     }
 
-    let agents = [];
-    while (agents.length === 0) {
-        const result = await inquirer.prompt([
-            p({
-                type: 'checkbox',
-                name: 'agents',
-                message: 'Select the agents to install skills for:',
-                choices: getAgentChoices(preSelected),
-                loop: false,
-            }),
-        ]);
-        agents = result.agents;
-        if (agents.length === 0) {
-            console.log(chalk.yellow('  Please select at least one agent.'));
-        }
-    }
-    return agents;
+    const choices = getAgentChoices(preSelected);
+    const agents = await ask(multiselect, {
+        message: 'Select the agents to install skills for:',
+        options: choices.map(({ value, label, hint }) => ({
+            value,
+            label,
+            hint,
+        })),
+        initialValues: choices.filter((c) => c.checked).map((c) => c.value),
+        required: true,
+    });
+    return inOrder(
+        agents,
+        choices.map((c) => c.value)
+    );
 }
 
 /**
@@ -130,36 +200,33 @@ export async function promptForScope(agents = [], existing = {}) {
     const globalDir = skillsDirsLabel(shown, 'global', '~/');
     const localDir = skillsDirsLabel(shown, 'local', './');
 
+    const notes = [];
     if (existing.localInstall) {
-        console.log(
-            chalk.dim(
-                '  This folder already has a local LaunchBridge install, so Local is the default.'
-            )
+        notes.push(
+            'This folder already has a local LaunchBridge install, so Local is the default.'
         );
     }
     if (existing.globalInstall) {
-        console.log(chalk.dim('  A global LaunchBridge install exists.'));
+        notes.push('A global LaunchBridge install exists.');
     }
+    printNotes(notes);
 
-    const { scope } = await inquirer.prompt([
-        p({
-            type: 'select',
-            name: 'scope',
-            message: 'Install the skills globally or into this repository?',
-            default: defaultScope(existing),
-            choices: [
-                {
-                    name: `Global - Skills installed to ${globalDir} and available in every project. The lb-setup skill prepares each project${existing.localInstall ? '' : ' (Recommended)'}`,
-                    value: 'global',
-                },
-                {
-                    name: `Local - This repository only (${localDir})`,
-                    value: 'local',
-                },
-            ],
-        }),
-    ]);
-    return scope;
+    return ask(select, {
+        message: 'Install the skills globally or into this repository?',
+        initialValue: defaultScope(existing),
+        options: [
+            {
+                value: 'global',
+                label: `Global${existing.localInstall ? '' : ' (Recommended)'}`,
+                hint: `every project; installs to ${globalDir}`,
+            },
+            {
+                value: 'local',
+                label: 'Local',
+                hint: `this repository only; installs to ${localDir}`,
+            },
+        ],
+    });
 }
 
 /**
@@ -188,23 +255,6 @@ export function scopeRequiredReason(resolvedFlags, existing = {}) {
 }
 
 /**
- * The note shown when Global is chosen where there is no global install yet:
- * the global skills take over from local installs in other repositories.
- *
- * @returns {string}
- */
-export function globalPrecedenceNote() {
-    return (
-        'Claude Code and Cline run a global skill in place of a project skill of ' +
-        'the same name, so in your other repositories that have a local ' +
-        'LaunchBridge install they will run these global skills, and the global ' +
-        'lb-setup refuses to prepare those repositories (Kiro and Roo Code keep ' +
-        'running the local ones). See "Both installs in one repository" in the ' +
-        'User Guide.'
-    );
-}
-
-/**
  * The install scope: the `--scope` flag; else, for a `--yes` run in a folder
  * with a local install, Local (see scopeRequiredReason for anywhere else);
  * else the scope prompt, whose default is defaultScope's.
@@ -229,25 +279,21 @@ export async function resolveScope(resolvedFlags, prompt, existing = {}) {
  * @returns {Promise<Method>}
  */
 export async function promptForMethod() {
-    const { method } = await inquirer.prompt([
-        p({
-            type: 'select',
-            name: 'method',
-            message: 'Select the installation method:',
-            choices: [
-                {
-                    name: 'Symlink - Create symbolic links to source skill directories',
-                    value: 'symlink',
-                },
-                {
-                    name: 'Copy - Copy all skill files to target directories (Recommended)',
-                    value: 'copy',
-                },
-            ],
-        }),
-    ]);
-
-    return method;
+    return ask(select, {
+        message: 'Select the installation method:',
+        options: [
+            {
+                value: 'symlink',
+                label: 'Symlink (Recommended)',
+                hint: 'links each skill folder to the LaunchBridge clone',
+            },
+            {
+                value: 'copy',
+                label: 'Copy',
+                hint: "copies the skill files into each agent's skills folder",
+            },
+        ],
+    });
 }
 
 /**
@@ -267,22 +313,22 @@ export async function promptForSkillCategories(
     const requiredCategories = categories.filter((c) => c.required);
     const requiredSkillNames = requiredCategories.flatMap((c) => c.skills);
 
-    if (requiredSkillNames.length > 0) {
-        console.log(
-            chalk.dim(`  Always installed: ${requiredSkillNames.join(', ')}`)
-        );
-    }
-    const { installMode } = await inquirer.prompt([
-        p({
-            type: 'select',
-            name: 'installMode',
-            message: 'Which skills would you like to install?',
-            choices: [
-                { name: 'Install all skills', value: 'all' },
-                { name: 'Select skills to install', value: 'select' },
-            ],
-        }),
-    ]);
+    printNotes(
+        requiredSkillNames.length > 0
+            ? [`Always installed: ${requiredSkillNames.join(', ')}`]
+            : []
+    );
+    const installMode = await ask(select, {
+        message: 'Which skills would you like to install?',
+        options: [
+            { value: 'all', label: 'Install all skills' },
+            {
+                value: 'select',
+                label: 'Select skills to install',
+                hint: 'choose from the grouped, individual and AI skills',
+            },
+        ],
+    });
 
     if (installMode === 'all') {
         return resolveAllSkills(categories);
@@ -296,35 +342,36 @@ export async function promptForSkillCategories(
         previousSkillSet.size > 0 &&
         category.skills.every((s) => previousSkillSet.has(s));
 
-    // Step 2: Show the categories, one section at a time
-    const choices = groupSkillCategories(categories).flatMap((section) => [
-        new inquirer.Separator(`── ${section.title} ──`),
-        ...section.categories.map((c) => ({
-            name: `${c.name} — ${chalk.dim(c.description)}`,
-            value: c.name,
-            checked: wasPreviouslyInstalled(c),
-        })),
-    ]);
+    // Step 2: Show the categories, one section at a time. Section headers
+    // can't be selected; each category's description shows while it is
+    // highlighted.
+    const sections = groupSkillCategories(categories);
+    const shown = sections.flatMap((section) => section.categories);
+    const selectedCategories = await ask(groupMultiselect, {
+        message: 'Select the skills to install:',
+        options: Object.fromEntries(
+            sections.map((section) => [
+                section.title,
+                section.categories.map((c) => ({
+                    value: c.name,
+                    label: c.name,
+                    hint: c.description,
+                })),
+            ])
+        ),
+        initialValues: shown.filter(wasPreviouslyInstalled).map((c) => c.name),
+        selectableGroups: false,
+        groupSpacing: 1,
+        required: true,
+    });
 
-    let selectedCategories = [];
-
-    while (selectedCategories.length === 0) {
-        const result = await inquirer.prompt([
-            p({
-                type: 'checkbox',
-                name: 'selectedCategories',
-                message: 'Select the skills to install:',
-                choices,
-                loop: false,
-            }),
-        ]);
-        selectedCategories = result.selectedCategories;
-        if (selectedCategories.length === 0) {
-            console.log(chalk.yellow('  Please select at least one skill.'));
-        }
-    }
-
-    return resolveSkillsFromCategories(selectedCategories, categories);
+    return resolveSkillsFromCategories(
+        inOrder(
+            selectedCategories,
+            shown.map((c) => c.name)
+        ),
+        categories
+    );
 }
 
 /**
@@ -364,16 +411,10 @@ export function groupSkillCategories(categories) {
  * @returns {Promise<boolean>}
  */
 export async function promptForConfirmation(_summary) {
-    const { confirmed } = await inquirer.prompt([
-        p({
-            type: 'confirm',
-            name: 'confirmed',
-            message: 'Proceed with installation?',
-            default: true,
-        }),
-    ]);
-
-    return confirmed;
+    return ask(confirm, {
+        message: 'Proceed with installation?',
+        initialValue: true,
+    });
 }
 
 /**
@@ -383,16 +424,10 @@ export async function promptForConfirmation(_summary) {
  * @returns {Promise<boolean>}
  */
 export async function promptForUpdateConfirmation() {
-    const { confirmed } = await inquirer.prompt([
-        p({
-            type: 'confirm',
-            name: 'confirmed',
-            message: 'Apply this update?',
-            default: false,
-        }),
-    ]);
-
-    return confirmed;
+    return ask(confirm, {
+        message: 'Apply this update?',
+        initialValue: false,
+    });
 }
 
 /**
@@ -406,25 +441,17 @@ export async function promptForConflictResolution(skillName, targetPath) {
     const where = targetPath
         ? stripControlCharacters(targetPath)
         : 'the target location';
-    console.log(
-        chalk.yellow(`\n  Conflict: "${skillName}" already exists at ${where}.`)
-    );
+    warn(`Conflict: "${skillName}" already exists at ${where}.`);
 
-    const { resolution } = await inquirer.prompt([
-        p({
-            type: 'select',
-            name: 'resolution',
-            message: `How to handle "${skillName}"?`,
-            choices: [
-                { name: 'Overwrite', value: 'overwrite' },
-                { name: 'Overwrite all remaining', value: 'overwriteAll' },
-                { name: 'Skip', value: 'skip' },
-                { name: 'Cancel installation', value: 'cancel' },
-            ],
-        }),
-    ]);
-
-    return resolution;
+    return ask(select, {
+        message: `How to handle "${skillName}"?`,
+        options: [
+            { value: 'overwrite', label: 'Overwrite' },
+            { value: 'overwriteAll', label: 'Overwrite all remaining' },
+            { value: 'skip', label: 'Skip' },
+            { value: 'cancel', label: 'Cancel installation' },
+        ],
+    });
 }
 
 /**
@@ -434,29 +461,23 @@ export async function promptForConflictResolution(skillName, targetPath) {
  * @returns {Promise<{action: 'remove', names: string[]} | {action: 'skip'} | {action: 'cancel'}>}
  */
 export async function promptForOrphanResolution(orphanNames, targetPath) {
-    console.log(
-        chalk.yellow(
-            `\n  Found ${orphanNames.length} orphaned skill director${orphanNames.length === 1 ? 'y' : 'ies'} not in the current skill list:`
-        )
+    warn(
+        `Found ${orphanNames.length} orphaned skill director${orphanNames.length === 1 ? 'y' : 'ies'} not in the current skill list:`
     );
-    console.log(chalk.dim(`  Target: ${targetPath}`));
+    rail(`  Target: ${targetPath}`);
     for (const name of orphanNames) {
-        console.log(chalk.dim(`    - ${name}`));
+        muted(`- ${name}`);
     }
 
-    const { resolution } = await inquirer.prompt([
-        p({
-            type: 'select',
-            name: 'resolution',
-            message: 'How to handle previously installed skills?',
-            choices: [
-                { name: 'Remove all', value: 'removeAll' },
-                { name: 'Review each', value: 'reviewEach' },
-                { name: 'Skip all — leave as-is', value: 'skip' },
-                { name: 'Cancel installation', value: 'cancel' },
-            ],
-        }),
-    ]);
+    const resolution = await ask(select, {
+        message: 'How to handle previously installed skills?',
+        options: [
+            { value: 'removeAll', label: 'Remove all' },
+            { value: 'reviewEach', label: 'Review each' },
+            { value: 'skip', label: 'Skip all — leave as-is' },
+            { value: 'cancel', label: 'Cancel installation' },
+        ],
+    });
 
     if (resolution === 'cancel') return { action: 'cancel' };
     if (resolution === 'skip') return { action: 'skip' };
@@ -466,22 +487,15 @@ export async function promptForOrphanResolution(orphanNames, targetPath) {
     // reviewEach
     const toRemove = [];
     for (const name of orphanNames) {
-        const { choice } = await inquirer.prompt([
-            p({
-                type: 'select',
-                name: 'choice',
-                message: `Remove orphaned directory "${name}"?`,
-                choices: [
-                    { name: 'Remove', value: 'remove' },
-                    {
-                        name: 'Remove this and all remaining',
-                        value: 'removeAll',
-                    },
-                    { name: 'Skip', value: 'skip' },
-                    { name: 'Skip this and all remaining', value: 'skipAll' },
-                ],
-            }),
-        ]);
+        const choice = await ask(select, {
+            message: `Remove orphaned directory "${name}"?`,
+            options: [
+                { value: 'remove', label: 'Remove' },
+                { value: 'removeAll', label: 'Remove this and all remaining' },
+                { value: 'skip', label: 'Skip' },
+                { value: 'skipAll', label: 'Skip this and all remaining' },
+            ],
+        });
 
         if (choice === 'remove') {
             toRemove.push(name);

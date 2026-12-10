@@ -776,7 +776,7 @@ describe.skipIf(!hasGit || isWindows)('launchbridge --scope global', () => {
         expect(fs.readdirSync(cwd)).toEqual([]);
     }, 120000);
 
-    it('notes on a first global install that it takes over from local installs elsewhere', () => {
+    it('prints no note about other repositories on a first global install', () => {
         const result = install(
             '--scope',
             'global',
@@ -789,23 +789,8 @@ describe.skipIf(!hasGit || isWindows)('launchbridge --scope global', () => {
             '--yes'
         );
         expect(result.status, result.stdout + result.stderr).toBe(0);
-        expect(result.stdout + result.stderr).toMatch(
-            /Claude Code and Cline run a global skill in place of a project skill/
-        );
-        const again = install(
-            '--scope',
-            'global',
-            '--agent',
-            'claude',
-            '--skills',
-            'lb-setup',
-            '--method',
-            'copy',
-            '--yes'
-        );
-        expect(again.status, again.stdout + again.stderr).toBe(0);
-        expect(again.stdout + again.stderr).not.toMatch(
-            /run a global skill in place of a project skill/
+        expect(result.stdout + result.stderr).not.toMatch(
+            /run the global skills|will run these global skills/
         );
     }, 120000);
 
