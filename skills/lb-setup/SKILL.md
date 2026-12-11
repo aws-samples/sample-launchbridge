@@ -356,7 +356,7 @@ codebase_abs_path=<path>
 
 8. **Permission scope check** — `get-caller-identity` proves only that credentials
    resolve, not what they can do. The core skills need only Bedrock inference and
-   create no AWS resources; the optional features in the README's AWS Credentials
+   create no AWS resources; the optional features in docs/INSTALLATION.md's AWS Credentials
    section need more (video transcription writes S3 objects and Transcribe jobs).
    Run this check once
    per setup and continue either way — it is a warning, not a gate. LaunchBridge

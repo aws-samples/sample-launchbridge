@@ -3,7 +3,7 @@
 
 # Releasing LaunchBridge
 
-Steps for maintainers who publish a LaunchBridge release. Users verify releases as described in [Verifying a release](README.md#verifying-a-release).
+Steps for maintainers who publish a LaunchBridge release. Users verify releases as described in [Verifying a release](docs/INSTALLATION.md#verifying-a-release).
 
 ## One-time setup: the release signing key
 
@@ -16,7 +16,7 @@ Release tags are signed with a dedicated SSH key, used for nothing else.
    ```
 
 2. Add `~/.ssh/launchbridge_release.pub` to the releasing GitHub account as a **signing key** (Settings → SSH and GPG keys → New SSH key → Key type: Signing key).
-3. Publish the public key and its fingerprint in `README.md` ("Verifying a release"): replace `<release-signing-public-key>` with the `ssh-ed25519 AAAA…` part of `~/.ssh/launchbridge_release.pub`, and `<release-signing-key-fingerprint>` with the `SHA256:…` value from:
+3. Publish the public key and its fingerprint in `docs/INSTALLATION.md` ("Verifying a release"): replace `<release-signing-public-key>` with the `ssh-ed25519 AAAA…` part of `~/.ssh/launchbridge_release.pub`, and `<release-signing-key-fingerprint>` with the `SHA256:…` value from:
 
    ```bash
    ssh-keygen -lf ~/.ssh/launchbridge_release.pub
@@ -32,7 +32,7 @@ Release tags are signed with a dedicated SSH key, used for nothing else.
 
 5. In the GitHub repository, add a tag ruleset for `v*` that restricts who can create, update and delete release tags.
 
-If the key is lost or exposed, create a new one, replace the public key and fingerprint in `README.md`, remove the old key from GitHub, and say so in the next release notes.
+If the key is lost or exposed, create a new one, replace the public key and fingerprint in `docs/INSTALLATION.md`, remove the old key from GitHub, and say so in the next release notes.
 
 ## Before a release
 
@@ -94,7 +94,7 @@ Then set the release version, the same in every file:
 - `version.txt` (first token on the first line; the installer reads it)
 - `package.json`
 - `package-lock.json` (run `npm install --package-lock-only` after changing `package.json`)
-- the example release tag (`v<version>`) in `QUICKSTART_INSTALL.md`'s clone steps and in `README.md`'s Verifying a release
+- the example release tag (`v<version>`) in `docs/INSTALLATION.md`'s Verifying a release
 
 Commit the version change. The release tag points at this commit.
 
@@ -138,7 +138,7 @@ gh release create v<version> --verify-tag \
 
 The release notes must include:
 
-- the release signing key fingerprint (`SHA256:…`), matching `README.md`
+- the release signing key fingerprint (`SHA256:…`), matching `docs/INSTALLATION.md`
 - what changed, including removed skills and any upgrade steps for existing installs
 - any known dependency advisory that is not yet fixed, with why it is or is not reachable
 

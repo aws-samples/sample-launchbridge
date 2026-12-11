@@ -5,7 +5,7 @@
 
 This guide covers every skill in the LaunchBridge suite — what it does, how to configure it, how to invoke it, and how to combine skills for real-world workflows. The goal is to help you evolve a delivered codebase from proof-of-concept to a feature-rich, secure, production-ready system using AI-assisted development.
 
-> **New to LaunchBridge?** Start with [README.md](../README.md) for installation instructions, system requirements, and how to run the CLI installer. This guide picks up from where installation ends — it assumes LaunchBridge is already installed in your target codebase.
+> **New to LaunchBridge?** Start with the [README](../README.md) for a quick install, or [Installing LaunchBridge](INSTALLATION.md) for system requirements and every install option. This guide picks up from where installation ends — it assumes LaunchBridge is already installed in your target codebase.
 
 ---
 
@@ -72,7 +72,7 @@ Skills:
 
 ## Post-Installation Configuration
 
-This section covers what to verify and configure after running the `launchbridge` CLI installer. For system requirements and installation steps, see [README.md](../README.md).
+This section covers what to verify and configure after running the `launchbridge` CLI installer. For system requirements and installation steps, see [Installing LaunchBridge](INSTALLATION.md).
 
 ### Global or Local Install
 
@@ -300,7 +300,7 @@ If LaunchBridge was installed via git clone, you can pull the latest changes and
 launchbridge update
 ```
 
-First, it fetches the latest changes from the LaunchBridge remote repository, shows the incoming commits and what they change (skill instructions, installer files, submodule pointers), and applies them only after you confirm — the prompt defaults to no. For scripted use, review the preview first, then run `launchbridge update --apply <commit>` with the commit it showed; the update is applied only if it still ends there. `--yes` alone does not apply an update. Only a fast-forward is applied; diverged history is refused. The command follows the branch the clone is on; on a checked-out release tag (a detached HEAD) it stops and shows the tag-based steps in [Updating LaunchBridge](../README.md#updating-launchbridge) instead.
+First, it fetches the latest changes from the LaunchBridge remote repository, shows the incoming commits and what they change (skill instructions, installer files, submodule pointers), and applies them only after you confirm — the prompt defaults to no. For scripted use, review the preview first, then run `launchbridge update --apply <commit>` with the commit it showed; the update is applied only if it still ends there. `--yes` alone does not apply an update. Only a fast-forward is applied; diverged history is refused. The command follows the branch the clone is on; on a checked-out release tag (a detached HEAD) it stops and shows the tag-based steps in [Updating LaunchBridge](INSTALLATION.md#updating-launchbridge) instead.
 
 Then, for a global install, it:
 
@@ -328,7 +328,7 @@ When nothing new was fetched, the command reports "Already up to date" and pulls
 
 It exits 1 when it could not bring every install up to date: it had to skip a skills folder, could not replace a skill folder or write the generated files, could not check the clone for changes that are not committed, or skipped the local install; the warnings before the closing message say which. Keeping a skill or the generated files back, leaving a folder as it is (or a skills folder that is gone), and leaving a global install from another clone as it is don't count as failures.
 
-**Why the update asks first.** Nothing between the remote and your agent authenticates the content: pulled `SKILL.md` files become the instructions your agent follows, and pulled scripts run with your AWS credentials. Read the preview, and read the diff (`git -C <launchbridge> diff <from> <to>`) for anything highlighted, before accepting it. For a release, also verify its signed tag (see [Verifying a release](../README.md#verifying-a-release)).
+**Why the update asks first.** Nothing between the remote and your agent authenticates the content: pulled `SKILL.md` files become the instructions your agent follows, and pulled scripts run with your AWS credentials. Read the preview, and read the diff (`git -C <launchbridge> diff <from> <to>`) for anything highlighted, before accepting it. For a release, also verify its signed tag (see [Verifying a release](INSTALLATION.md#verifying-a-release)).
 
 `launchbridge update` keeps the skill and agent selection from your last install. To change it as part of an upgrade, `git pull` (or check out the new release tag) in your LaunchBridge clone, then run `launchbridge` again and select the new set: in your project, choosing Local, for a local install, or from any folder, choosing Global, for a global one; see [Changing Skills or Agents](#changing-skills-or-agents).
 

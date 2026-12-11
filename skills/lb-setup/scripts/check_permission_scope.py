@@ -5,7 +5,7 @@
 
 `sts get-caller-identity` proves that credentials resolve; it says nothing about
 their scope. LaunchBridge's core skills need only Bedrock inference and create no
-AWS resources (the optional features in the README's AWS Credentials section need
+AWS resources (the optional features in docs/INSTALLATION.md's AWS Credentials section need
 more), so a broad profile means that any
 prompt injection through indexed repository content, or any compromised package in
 `.venv_lb`, inherits whatever that profile can reach.
