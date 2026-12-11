@@ -370,7 +370,7 @@ This is the end-to-end flow for any change to the codebase — whether it's a co
 
 Before making the change, check if a baseline evaluation exists:
 
-1. Look for existing evaluation results in `.lb_workspace/evaluations/` (any `results.json` from a previous run).
+1. Look for existing evaluation results in `.lb_workspace/evaluations/` (an `evaluation_manifest.json` with `"status": "completed"` in a `run_*` folder from a previous run).
 2. If results exist — note them as the baseline and inform the user.
 3. If no results exist, or the user wants a fresh baseline — suggest running `generate-predictions` → `evaluate-predictions` first.
 4. The user decides whether to create a baseline or skip. This is a suggestion, not a gate.
