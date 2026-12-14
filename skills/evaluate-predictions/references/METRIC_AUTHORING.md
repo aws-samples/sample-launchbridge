@@ -77,7 +77,7 @@ A record field that holds a non-empty JSON array of scalars (for example, a list
 - `sample.prediction.get_data()` returns the same value for text from a record, a NumPy array of the words for text read from a file, and the decoded NumPy array for media.
 - Coerce with `str(...)` before string operations, and check `isinstance(value, (dict, list))` before parsing JSON.
 
-**Return value:** A finite number for the sample (`int`, `float` or a NumPy float; not `bool`, `None`, NaN or infinity), or `SampleOutput(score, details)` from `metric_library.core.aggregation` to keep per-sample details; of the details, only `reasoning` and `item_scores` reach `data.samples`. For metrics where higher is better (accuracy, F1), return values in `[0.0, 1.0]`; for error metrics (MAE, MSE), return the raw error value. With the `labels` or `list` matcher, the score must be from 0.0 to 1.0. Any other value, or an exception in `compute`, fails that sample and stops the metric: the later samples are skipped and the metric reports `{"error": "sample <id>: ..."}`. To score a value that cannot be parsed instead of failing the metric, return a score for it, such as 0.0.
+**Return value:** A finite number for the sample (`int`, `float` or a NumPy float; not `bool`, `None`, NaN or infinity), or `SampleOutput(score, details)` from `metric_library.core.aggregation` to keep per-sample details; in `data.samples`, `reasoning` and `item_scores` have their own keys and the other details go under `details`. For metrics where higher is better (accuracy, F1), return values in `[0.0, 1.0]`; for error metrics (MAE, MSE), return the raw error value. With the `labels` or `list` matcher, the score must be from 0.0 to 1.0. Any other value, or an exception in `compute`, fails that sample only: the other samples are still scored, and the metric reports an error in `data.results` and the score of its completed samples in `data.partial_results` (it has no score when no sample completes; see SKILL.md A6). To score a value that cannot be parsed instead of leaving its record out of the score, return a score for it, such as 0.0.
 
 ### Modalities
 
@@ -146,6 +146,48 @@ class DomainTerminologyAccuracy(LLMMetric):
             "is consistently misused, and proportionally for partial accuracy."
         )
 ```
+
+## Custom Aggregator
+
+An aggregator turns the scores of a metric's completed samples into its final score. Write one only when no built-in aggregator (`numeric_mean`, `weighted_mean`, `median`, `quantile`, `prf`) gives the final score the task needs, such as a pass rate or a ratio pooled over all samples. It goes in `custom_metrics.py`: subclass `Aggregator`, set `name`, implement `reduce(completed) -> float`, and set an instance as the `default_aggregation_method` of the metric that uses it. `--aggregation-methods` takes only the built-in names, so a built-in metric gets a custom aggregator through a registered subclass whose only change is that default:
+
+```python
+from dataclasses import dataclass
+
+from metric_library import Aggregator
+from metric_library.core.registry import MetricRegistry
+from metric_library.metrics.match import TextFuzzyMatch
+
+
+@dataclass(frozen=True)
+class PassRate(Aggregator):
+    """The share of the completed samples that score threshold or more."""
+
+    threshold: float
+    name = "pass_rate"
+
+    def reduce(self, completed):
+        passed = sum(sample.score >= self.threshold for sample in completed)
+        return passed / len(completed)
+
+
+@MetricRegistry.register
+class TextFuzzyPassRate(TextFuzzyMatch):
+    """TextFuzzyMatch, reported as the share of samples at least 0.9 similar."""
+
+    default_aggregation_method = PassRate(0.9)
+```
+
+`--metrics "TextFuzzyPassRate"` scores each sample as `TextFuzzyMatch` does and reports the share that score 0.9 or more; the list command in SKILL.md A1 shows `pass_rate` as its default aggregator.
+
+- `reduce` gets the completed samples only, a tuple in input order, and returns a finite number. Each sample has `score`, and `details` when `compute` returned a `SampleOutput` (otherwise `None`). The engine calls it only when at least one sample completed.
+- `name` has lowercase letters, digits and underscores, starts with a letter, and is not a built-in aggregator name.
+- Set an instance (`PassRate(0.9)`), not the class, and keep no state in it between calls. A frozen dataclass fits: `meta.metrics` records its fields under `aggregator_parameters`.
+- A custom aggregator works only with the `whole` matcher.
+- When `reduce` raises or returns anything else, the metric fails with `aggregation failed with ...`, and only after every sample is scored, so try a new aggregator on a few records first.
+- The versioning rule covers aggregators: a changed `reduce` changes the scores, so give it a new class and a new metric name.
+
+For an aggregator that reads the `details` of each sample, see "Custom Aggregators" in `$SKILL_DIR/lib/metric-library/README.md`.
 
 ## Validating Custom Metrics
 
