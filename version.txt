@@ -1,4 +1,40 @@
-1.3.0   # Release version: the installer reads this first token. Set it with package.json and package-lock.json (see RELEASING.md).
+1.3.1   # Release version: the installer reads this first token. Set it with package.json and package-lock.json (see RELEASING.md).
+
+Release Notes - 1.3.1
+
+Summary
+LaunchBridge is a set of AI coding agent skills, plus a CLI installer, that gives an agent working on a codebase persistent context, guardrails and tooling: codebase and artifact Q&A, governance files, a config and prompt registry, tests, prediction runs and evaluation, data preparation, and cost and latency reporting. It runs on the developer's workstation under the developer's own AWS credentials and calls Amazon Bedrock in that account. It is sample code for proof-of-concept and non-production use. 1.3.1 moves the installer's prompts to @clack/prompts, makes lb-setup check that the MCP servers it registers are on disk, keeps Codex's Q&A server in each project's own config, updates the metric library to 0.3.0, and splits the README into focused docs.
+
+What's New
+- Installer prompts move from inquirer to @clack/prompts 1.9.0: every prompt and status line sits on one guide rail, and an option's description shows only while it is highlighted. Scope and method are single-choice lists, and symlink is now the recommended method. Skill selection first asks whether to install all skills or choose them; choosing opens a list grouped into Grouped Skills, Individual Skills and AI Skills. The installer's production dependencies go from 31 packages to 8
+- Ctrl-C or Escape at a prompt closes the installer with exit code 130. When input ends while a prompt is waiting (< /dev/null, a closed pipe), the installer names the prompt and the flags that skip it and exits 1 instead of hanging
+- The installer ends with a "Next step" panel: open the agent in the repository (global; once in every repository) or this project (local), then run lb-setup
+- The warning about uncommitted changes in the LaunchBridge clone names up to three changed paths, says how many more there are, and says how to see them, including ignored files and paths inside submodules. The warning that older Kiro releases don't load linked skill folders is removed (Cline still gets its warning), and so is the note printed on a first global install about other repositories' local installs; the installer still warns where a global and a local install meet
+- AI skill bundle descriptions in the picker are rewritten in plain language
+- Docs: the README leads with an overview and a quick install, and the rest moves to docs/INSTALLATION.md (prerequisites, AWS credentials, install paths and scopes, updates, verifying a release), docs/ARCHITECTURE.md and docs/SECURITY.md. QUICKSTART_INSTALL.md is removed; its steps are in docs/INSTALLATION.md
+
+Skills
+- lb-setup: a new script, scripts/check_mcp_config.py, checks on every run that each MCP server lb-setup registers for the agent is in the agent's config files with the expected command and arguments. Some agents deny or silently drop their own writes to their settings folder (Kiro's .kiro/settings/); when a server is missing, mcp-setup goes back to "in progress" and the Setup Summary lists it under Needs your attention, with the fix
+- lb-setup for Codex: launchbridge-qa-server is now registered only in the project's .codex/config.toml, so each project queries its own index. lb-setup removes it from ~/.codex/config.toml, where it pointed at whichever repository last ran lb-setup, and keeps only aws-documentation-mcp-server there. Other agents register the same servers in the same files as before
+- evaluate-predictions: metric library 0.3.0 scores LLM and semantic match metrics up to 4 records at a time (--max-workers, 1 to 32, changes it). A record that fails no longer stops its metric: the skill copies a partial score into the manifest as partial_results and coverage, never into results. It also documents custom aggregators in custom_metrics.py
+- comparative-metric-analysis: leaves failed and partial metrics out of comparisons unless asked (a partial score is shown with its coverage), reads a precision/recall/F1 object as three metrics with F1 as the headline, reports a metric whose configuration (aggregator, matcher) differs between two runs as separate metrics, and treats the library's error, hallucination, self-knowledge and noise-sensitivity metrics as lower-is-better. Manifests without these fields are read as before
+- agent_steering/AGENTS.md: the baseline check looks for a completed evaluation_manifest.json, not results.json, and the AWS credentials pointers now go to docs/INSTALLATION.md
+- Unchanged from 1.3.0: indexing-and-qa, code-guardrails, config-prompt-registry, testing-framework, data-wrangler, generate-predictions, operational-metrics, feature-recommendations, ai-workflow and the optional AI skill bundles (ai-skills still pinned at v0.6.2)
+
+Dependencies
+- Metric library submodule: 0.2.0 (fce9c3b) to 0.3.0 (634bca9). It adds no Python dependencies; the Python dependency set is unchanged from 1.3.0
+- Installer: inquirer is replaced by @clack/prompts 1.9.0 (with @clack/core and sisteransi). Development only: vitest 5.1.2, prettier 3.10.2, fast-check 4.11.0 and @types/node 22.20.7. CI actions: setup-node 7.2.0, codeql-action/upload-sarif 4.39.5 and dependency-review-action 5.0.1
+
+Known Dependency Advisories (not yet fixed)
+- The ai-skills pin is unchanged, so its Pillow 12.3.0 advisory still applies to the optional ai-human-pdf skill: don't export documents that name an untrusted logo. See the 1.2.0 notes below for details
+
+Upgrade Notes
+- Requires Node.js 22.13 or later (^22.13.0 or >=23.5.0), npm, git and Python 3.12 or later
+- launchbridge update reinstalls the CLI's npm packages, which change in this release. If you update a clone with git pull or by checking out v1.3.1 instead, run npm run setup (or npm ci) in it before running launchbridge
+- Run lb-setup again in each repository after updating, so it picks up the changed lb-setup, evaluate-predictions and comparative-metric-analysis skills and runs the new MCP check. A local install's lb-setup holds the changed skills back until you review them and refresh the digest baseline (verify_integrity.py --write-baseline)
+- Codex users: the next lb-setup run in each repository registers Q&A in that repository's .codex/config.toml and removes it from ~/.codex/config.toml. Codex loads a project's .codex/config.toml only for trusted projects, so trust each repository in Codex for Q&A to connect there
+- Scripts: an installer prompt that gets no input now exits 1, and Ctrl-C exits 130. Pass the flags the error names (--scope, --agent, --skills, --method, --yes) to run without prompts
+- LaunchBridge deploys no infrastructure; explicitly invoked AWS and Bedrock workflows may incur charges
 
 Release Notes - 1.3.0
 
