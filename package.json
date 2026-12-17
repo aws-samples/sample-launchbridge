@@ -24,7 +24,7 @@
     "chalk": "^6.0.1"
   },
   "devDependencies": {
-    "@types/node": "^22.20.7",
+    "@types/node": "^22.20.8",
     "fast-check": "^4.11.0",
     "prettier": "3.10.2",
     "vitest": "5.1.2"
